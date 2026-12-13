@@ -1,5 +1,5 @@
 import type { PadDef, PadRuntime, Scenario, ToolInput, World } from "./types";
-import { AMBIENT, LIQUIDUS } from "./types";
+import { AMBIENT, LIQUIDUS } from "./types.ts";
 
 const CONV = 0.55;
 
@@ -145,7 +145,11 @@ export function stepWorld(world: World, scenario: Scenario, input: ToolInput, dt
         const nd = scenario.pads.find((p) => p.id === nid);
         if (nb && nd) {
           nb.bridged = true;
-          nb.solderMg = Math.max(nb.solderMg, nd.bridgeAt * 0.55);
+          // Transfer existing solder to the neighbor without creating mass.
+          const deficit = Math.max(0, nd.bridgeAt * 0.55 - nb.solderMg);
+          const transfer = Math.min(rt.solderMg, deficit);
+          rt.solderMg -= transfer;
+          nb.solderMg += transfer;
         }
       }
     }
