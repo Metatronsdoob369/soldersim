@@ -1,6 +1,8 @@
 import { useEffect, useRef, type PointerEvent } from "react";
 import type { Frame, PadDef, PadRuntime, Scenario, World } from "@/lib/solder/types";
-import { hands, session, stepFrame, useBench } from "./session";
+import { stepHaptics } from "@/lib/solder/haptics";
+import { driveHaptics, silenceHaptics } from "./haptic-out";
+import { benchLoop, hands, hapticMem, session, stepFrame, useBench } from "./session";
 
 const STEP = 1 / 60;
 
@@ -456,11 +458,11 @@ export function Microscope() {
     let last = performance.now();
     let acc = 0;
     let published = 0;
+    let wasArmed = false;
 
-    const frame = (now: number) => {
-      const dt = Math.min(0.05, (now - last) / 1000);
-      last = now;
-      if (useBench.getState().phase === "run") {
+    const advance = (dt: number, now: number) => {
+      const state = useBench.getState();
+      if (state.phase === "run") {
         acc += dt;
         let flux = hands.flux;
         hands.flux = false;
@@ -471,9 +473,40 @@ export function Microscope() {
         }
       }
       paint(canvas);
+      const feel =
+        state.phase === "run"
+          ? stepHaptics(
+              hapticMem,
+              session.world,
+              session.scenario,
+              hands.x,
+              hands.y,
+              hands.contacting,
+              hands.pressureOverride ?? state.pressure,
+              dt,
+            )
+          : stepHaptics(hapticMem, session.world, session.scenario, hands.x, hands.y, false, 0, dt);
+      session.feel = feel;
+      if (state.hapticsOn) {
+        driveHaptics(feel, dt, true);
+        wasArmed = true;
+      } else if (wasArmed) {
+        silenceHaptics();
+        wasArmed = false;
+      }
       if (now - published > 120) {
         published = now;
         useBench.getState().publish();
+      }
+    };
+
+    benchLoop.run = (dt: number) => advance(dt, performance.now());
+
+    const frame = (now: number) => {
+      if (!benchLoop.xr) {
+        const dt = Math.min(0.05, (now - last) / 1000);
+        last = now;
+        advance(dt, now);
       }
       raf = requestAnimationFrame(frame);
     };

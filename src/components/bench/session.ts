@@ -1,9 +1,10 @@
 import { create } from "zustand";
 import { advise } from "@/lib/solder/coach";
 import { grade } from "@/lib/solder/grade";
+import { freshHaptics, type HapticFeel, type HapticMemory } from "@/lib/solder/haptics";
 import { createWorld, hitPad, stepWorld } from "@/lib/solder/physics";
 import { getScenario } from "@/lib/solder/scenarios";
-import type { CoachLine, Grade, PadRuntime, Sample, Scenario, ToolInput, World } from "@/lib/solder/types";
+import type { CoachLine, Frame, Grade, PadRuntime, Sample, Scenario, ToolInput, World } from "@/lib/solder/types";
 
 export const RECORD_KEY = "padline.records.v1";
 
@@ -16,6 +17,24 @@ export const hands = {
   contacting: false,
   feeding: false,
   flux: false,
+  pressureOverride: null as number | null,
+};
+
+export const hapticMem: HapticMemory = freshHaptics();
+
+export const benchLoop = {
+  xr: false,
+  frame: { x: 140, y: 120, w: 720, h: 420 } as Frame,
+  phase: (): "run" | "debrief" => "run",
+  run: (_dt: number) => {},
+};
+
+const quietFeel: HapticFeel = {
+  strong: 0,
+  weak: 0,
+  label: "Grip is quiet.",
+  event: null,
+  eventAge: 10,
 };
 
 export const session: {
@@ -23,16 +42,19 @@ export const session: {
   world: World;
   traces: Sample[];
   traceAcc: number;
+  feel: HapticFeel;
 } = {
   scenario: getScenario("smd"),
   world: createWorld(getScenario("smd"), 340),
   traces: [],
   traceAcc: 0,
+  feel: quietFeel,
 };
 
 const firstPad = session.scenario.pads[0];
 hands.x = firstPad.x + firstPad.w / 2;
 hands.y = firstPad.y + firstPad.h / 2;
+benchLoop.frame = session.scenario.frame;
 
 export type Snap = {
   time: number;
@@ -71,7 +93,7 @@ function toolFrom(get: () => BenchState): ToolInput {
     flux: false,
     tipSet: get().tipSet,
     angle: get().angle,
-    pressure: get().pressure,
+    pressure: hands.pressureOverride ?? get().pressure,
     preheat: get().preheat,
   };
 }
@@ -92,6 +114,9 @@ export function bootScenario(id: string, tip: number) {
   session.world = createWorld(scenario, tip);
   session.traces = [];
   session.traceAcc = 0;
+  session.feel = quietFeel;
+  Object.assign(hapticMem, freshHaptics());
+  benchLoop.frame = scenario.frame;
   placeIron(scenario);
 }
 
@@ -103,6 +128,8 @@ type BenchState = {
   pressure: number;
   preheat: number;
   ir: boolean;
+  hapticsOn: boolean;
+  feel: HapticFeel;
   coach: CoachLine;
   result: Grade | null;
   records: Records;
@@ -112,6 +139,7 @@ type BenchState = {
   setPressure: (n: number) => void;
   setPreheat: (n: number) => void;
   toggleIr: () => void;
+  toggleHaptics: () => void;
   setRecords: (records: Records) => void;
   load: (id: string) => void;
   applySpec: () => void;
@@ -127,6 +155,8 @@ export const useBench = create<BenchState>((set, get) => ({
   pressure: 0.32,
   preheat: 25,
   ir: false,
+  hapticsOn: false,
+  feel: quietFeel,
   coach: {
     level: "info",
     text: "Land the face on pad A. Flux first, then heat through 217°C before you feed.",
@@ -139,11 +169,12 @@ export const useBench = create<BenchState>((set, get) => ({
   setPressure: (pressure) => set({ pressure }),
   setPreheat: (preheat) => set({ preheat }),
   toggleIr: () => set({ ir: !get().ir }),
+  toggleHaptics: () => set({ hapticsOn: !get().hapticsOn }),
   setRecords: (records) => set({ records }),
   load: (id) => {
     bootScenario(id, get().tipSet);
     const coach = advise(session.world, session.scenario, toolFrom(get));
-    set({ scenarioId: id, phase: "run", result: null, snap: snapshot(), coach });
+    set({ scenarioId: id, phase: "run", result: null, snap: snapshot(), coach, feel: quietFeel });
   },
   applySpec: () => {
     const r = session.scenario.recommended;
@@ -170,9 +201,11 @@ export const useBench = create<BenchState>((set, get) => ({
   publish: () => {
     if (get().phase !== "run") return;
     const coach = advise(session.world, session.scenario, toolFrom(get));
-    set({ snap: snapshot(), coach });
+    set({ snap: snapshot(), coach, feel: session.feel });
   },
 }));
+
+benchLoop.phase = () => useBench.getState().phase;
 
 export function stepFrame(dt: number, flux: boolean) {
   const state = useBench.getState();

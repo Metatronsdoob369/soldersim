@@ -1,9 +1,226 @@
 import { i as __toESM } from "../_runtime.mjs";
 import { K as require_react, b as require_jsx_runtime } from "../_libs/@tanstack/react-router+[...].mjs";
 import { t as create } from "../_libs/zustand.mjs";
-//#region node_modules/.nitro/vite/services/ssr/assets/routes-Nxbockbn.js
+//#region node_modules/.nitro/vite/services/ssr/assets/routes-DyuMc-f7.js
 var import_react = /* @__PURE__ */ __toESM(require_react());
 var import_jsx_runtime = require_jsx_runtime();
+var CONV = .55;
+function angleFactor(deg) {
+	const d = Math.abs(deg - 45);
+	return Math.max(.28, 1 - (d / 48) ** 2);
+}
+function createWorld(scenario, tipC) {
+	return {
+		time: 0,
+		tipC,
+		planeC: 25,
+		dieC: 25,
+		dieDamage: 0,
+		fumes: 0,
+		missFlux: -10,
+		pads: scenario.pads.map((p) => ({
+			id: p.id,
+			temp: 25,
+			solderMg: 0,
+			flux: 0,
+			wetting: 0,
+			imc: 0,
+			voidRisk: 0,
+			lift: 0,
+			burned: 0,
+			oxidation: 0,
+			bridged: false,
+			wireCaptured: false,
+			dwell: 0,
+			eq: 25,
+			contactH: 0,
+			sens: 0
+		}))
+	};
+}
+function hitPad(scenario, x, y) {
+	let best = null;
+	let bestD = Infinity;
+	for (const p of scenario.pads) {
+		const cx = p.x + p.w / 2;
+		const cy = p.y + p.h / 2;
+		const rx = p.w / 2 + 14;
+		const ry = p.h / 2 + 14;
+		const nx = (x - cx) / rx;
+		const ny = (y - cy) / ry;
+		const d = nx * nx + ny * ny;
+		if (d <= 1 && d < bestD) {
+			best = p;
+			bestD = d;
+		}
+	}
+	return best;
+}
+function padRuntime(world, id) {
+	return world.pads.find((p) => p.id === id);
+}
+function clamp(n, lo, hi) {
+	return Math.max(lo, Math.min(hi, n));
+}
+function stepWorld(world, scenario, input, dt) {
+	world.time += dt;
+	world.tipC += (input.tipSet - world.tipC) * (1 - Math.exp(-dt / .55));
+	const hit = input.inside ? hitPad(scenario, input.x, input.y) : null;
+	const af = angleFactor(input.angle);
+	if (input.flux && hit) {
+		const rt = padRuntime(world, hit.id);
+		if (rt) {
+			rt.flux = clamp(rt.flux + .92, 0, 1);
+			rt.oxidation = Math.max(0, rt.oxidation - .65);
+		}
+	} else if (input.flux) world.missFlux = world.time;
+	let planeExchange = 0;
+	let hottest = world.planeC;
+	for (const def of scenario.pads) {
+		const rt = padRuntime(world, def.id);
+		const contacted = Boolean(hit && hit.id === def.id && input.contacting);
+		const h = contacted ? (8 + input.pressure * 22) * af : 0;
+		const pk = scenario.planeK * def.couple;
+		const leak = pk * (rt.temp - world.planeC);
+		const conv = CONV * (rt.temp - 25);
+		let q = h * (world.tipC - rt.temp) - leak - conv;
+		if (rt.flux > 0 && rt.temp > 120) q -= 1.4 * rt.flux;
+		rt.temp = clamp(rt.temp + q / def.C * dt, 25, 460);
+		rt.contactH = h;
+		const denom = h + pk + CONV;
+		rt.eq = (h * world.tipC + pk * world.planeC + CONV * 25) / denom;
+		rt.sens = h > 0 ? h / denom : 0;
+		rt.dwell = contacted ? rt.dwell + dt : 0;
+		planeExchange += pk * (rt.temp - world.planeC);
+		if (def.couplesDie) hottest = Math.max(hottest, rt.temp);
+		if (contacted && input.feeding) {
+			const accept = rt.temp > 209 ? 1 : .55;
+			rt.solderMg += scenario.feedRate * dt * accept;
+			if (rt.temp < 213) rt.voidRisk += .55 * dt;
+		}
+		if (rt.temp > 150 && rt.flux < .1) rt.oxidation += dt * .22;
+		if (rt.flux > .45) rt.oxidation = Math.max(0, rt.oxidation - dt * .45);
+		if (rt.temp > 130 && rt.flux > 0) rt.flux = Math.max(0, rt.flux - dt * .075 * (rt.temp / 220));
+		if (rt.temp >= 217 && rt.flux > .08 && rt.solderMg > .035 && rt.oxidation < .85) {
+			const ox = rt.oxidation > .45 ? .2 : 1;
+			const rate = (.42 * rt.flux + .22) * (contacted ? 1 : .15) * ox * (.55 + .45 * af);
+			rt.wetting = clamp(rt.wetting + rate * dt, 0, 1);
+			rt.imc += dt * (.32 + Math.max(0, rt.temp - 217) / 55);
+		}
+		if (rt.temp > 270 && rt.flux < .12 && contacted) rt.voidRisk += .08 * dt;
+		if (rt.temp > 292) {
+			const over = (rt.temp - 292) / 52;
+			const press = Math.max(0, input.pressure - .4);
+			const weak = Math.max(.12, 1.2 - def.anchor);
+			if (contacted) rt.lift = clamp(rt.lift + dt * over * press * weak * 2.5, 0, 1);
+		}
+		if (rt.temp > 348) rt.burned = clamp(rt.burned + dt * ((rt.temp - 348) / 70), 0, 1);
+		if (!rt.bridged && rt.solderMg > def.bridgeAt) for (const nid of def.neighbors) {
+			rt.bridged = true;
+			const nb = padRuntime(world, nid);
+			const nd = scenario.pads.find((p) => p.id === nid);
+			if (nb && nd) {
+				nb.bridged = true;
+				nb.solderMg = Math.max(nb.solderMg, nd.bridgeAt * .55);
+			}
+		}
+		if (def.wire && !rt.wireCaptured && rt.wetting > .45 && rt.solderMg >= .07 && rt.solderMg <= def.volHi + .02 && rt.lift < .28 && !rt.bridged) rt.wireCaptured = true;
+	}
+	const preheatPull = (input.preheat - world.planeC) * .28;
+	const planeLoss = (world.planeC - 25) * .02;
+	world.planeC = clamp(world.planeC + dt * (planeExchange / scenario.planeC + preheatPull - planeLoss), 25, 220);
+	const dieSource = Math.max(world.planeC, hottest);
+	world.dieC += dt * ((dieSource - world.dieC) * scenario.dieK - (world.dieC - 25) * .04);
+	world.dieC = clamp(world.dieC, 25, 260);
+	if (world.dieC > scenario.dieLimit) world.dieDamage += dt * (world.dieC - scenario.dieLimit) * .18;
+	const fumeTarget = input.contacting && world.tipC > 280 ? 1 : 0;
+	world.fumes += (fumeTarget - world.fumes) * (1 - Math.exp(-dt * 3));
+}
+function freshHaptics() {
+	return {
+		wasLiquid: false,
+		wasBridged: false,
+		wasLift: false,
+		wasDie: false,
+		captured: 0,
+		shock: 0,
+		event: null,
+		eventAge: 10
+	};
+}
+function clamp01$1(n) {
+	return Math.max(0, Math.min(1, n));
+}
+function stepHaptics(mem, world, scenario, x, y, contacting, pressure, dt) {
+	mem.shock = Math.max(0, mem.shock - dt * 2.4);
+	mem.eventAge += dt;
+	const hit = contacting ? hitPad(scenario, x, y) : null;
+	const pad = hit ? world.pads.find((p) => p.id === hit.id) : void 0;
+	const liquid = Boolean(pad && pad.temp >= 217);
+	const bridged = world.pads.some((p) => p.bridged);
+	const lifted = world.pads.some((p) => p.lift > .22);
+	const dieHot = scenario.dieK >= .05 && world.dieC > scenario.dieLimit - 16;
+	const captured = world.pads.filter((p) => p.wireCaptured).length;
+	let event = null;
+	if (contacting && liquid && !mem.wasLiquid) event = "liquidus";
+	else if (bridged && !mem.wasBridged) event = "bridge";
+	else if (lifted && !mem.wasLift) event = "lift";
+	else if (dieHot && !mem.wasDie) event = "die";
+	else if (captured > mem.captured) event = "capture";
+	mem.wasLiquid = liquid;
+	mem.wasBridged = bridged;
+	mem.wasLift = lifted;
+	mem.wasDie = dieHot;
+	mem.captured = captured;
+	if (event) {
+		mem.event = event;
+		mem.eventAge = 0;
+		mem.shock = 1;
+	}
+	const shown = mem.eventAge < .7 ? mem.event : null;
+	let strong = mem.shock * (event === "lift" || event === "die" || mem.event === "lift" ? 1 : .65);
+	let weak = 0;
+	let label = "Grip is quiet.";
+	if (contacting && pad) {
+		weak = clamp01$1(.12 + clamp01$1((pad.temp - 50) / 260) * .7 + (liquid ? .18 : 0));
+		strong = Math.max(strong, pressure * .55 + mem.shock * .5);
+		if (pad.lift > .15) strong = Math.max(strong, .75);
+		if (dieHot) {
+			strong = Math.max(strong, .45 + .4 * Math.abs(Math.sin(world.time * 18)));
+			weak = Math.max(weak, .55);
+		}
+		if (shown === "liquidus") label = "Tick. The pad just went liquid. Feed now.";
+		else if (shown === "bridge") label = "Double knock. Solder bridged a neighbor.";
+		else if (shown === "lift") label = "Grind. The foil is tearing under the tip.";
+		else if (shown === "die") label = "Fast pulse. Break contact. The die is climbing.";
+		else if (shown === "capture") label = "Soft click. The wire tail wicked in.";
+		else if (pad.lift > .15) label = "Harsh grind. Ease pressure before the pad lifts.";
+		else if (dieHot) label = "Urgent pulse in the grip. The package is taking heat.";
+		else if (liquid && pad.wetting > .5) label = "Smooth buzz. The fillet is wet. Lift off.";
+		else if (liquid) label = "High buzz. Liquid metal. The face should feel slick.";
+		else if (pad.temp > 140) label = "Rumble rising with the pad. Heat is in the handle.";
+		else label = "Dull thump. Solid metal. Pressure only, no flow yet.";
+	} else if (shown === "bridge") label = "Double knock. That board just bridged.";
+	else if (shown === "lift") label = "Grind. A pad lifted.";
+	else if (shown === "die") label = "The die alarm is still in the grip.";
+	else if (shown === "test") label = "Test pulse. Strong motor, then heat channel.";
+	return {
+		strong: clamp01$1(strong),
+		weak: clamp01$1(weak),
+		label,
+		event: shown,
+		eventAge: mem.eventAge
+	};
+}
+function gripIntensity(feel) {
+	const kick = feel.event && feel.eventAge < .12 ? .22 : 0;
+	return clamp01$1(feel.strong * .72 + feel.weak * .5 + kick);
+}
+function testPulse(mem) {
+	mem.shock = 1;
+	mem.event = "test";
+	mem.eventAge = 0;
+}
 function pad(partial) {
 	return partial;
 }
@@ -397,138 +614,6 @@ var SCENARIOS = [
 function getScenario(id) {
 	return SCENARIOS.find((s) => s.id === id) ?? SCENARIOS[0];
 }
-var CONV = .55;
-function angleFactor(deg) {
-	const d = Math.abs(deg - 45);
-	return Math.max(.28, 1 - (d / 48) ** 2);
-}
-function createWorld(scenario, tipC) {
-	return {
-		time: 0,
-		tipC,
-		planeC: 25,
-		dieC: 25,
-		dieDamage: 0,
-		fumes: 0,
-		missFlux: -10,
-		pads: scenario.pads.map((p) => ({
-			id: p.id,
-			temp: 25,
-			solderMg: 0,
-			flux: 0,
-			wetting: 0,
-			imc: 0,
-			voidRisk: 0,
-			lift: 0,
-			burned: 0,
-			oxidation: 0,
-			bridged: false,
-			wireCaptured: false,
-			dwell: 0,
-			eq: 25,
-			contactH: 0,
-			sens: 0
-		}))
-	};
-}
-function hitPad(scenario, x, y) {
-	let best = null;
-	let bestD = Infinity;
-	for (const p of scenario.pads) {
-		const cx = p.x + p.w / 2;
-		const cy = p.y + p.h / 2;
-		const rx = p.w / 2 + 14;
-		const ry = p.h / 2 + 14;
-		const nx = (x - cx) / rx;
-		const ny = (y - cy) / ry;
-		const d = nx * nx + ny * ny;
-		if (d <= 1 && d < bestD) {
-			best = p;
-			bestD = d;
-		}
-	}
-	return best;
-}
-function padRuntime(world, id) {
-	return world.pads.find((p) => p.id === id);
-}
-function clamp(n, lo, hi) {
-	return Math.max(lo, Math.min(hi, n));
-}
-function stepWorld(world, scenario, input, dt) {
-	world.time += dt;
-	world.tipC += (input.tipSet - world.tipC) * (1 - Math.exp(-dt / .55));
-	const hit = input.inside ? hitPad(scenario, input.x, input.y) : null;
-	const af = angleFactor(input.angle);
-	if (input.flux && hit) {
-		const rt = padRuntime(world, hit.id);
-		if (rt) {
-			rt.flux = clamp(rt.flux + .92, 0, 1);
-			rt.oxidation = Math.max(0, rt.oxidation - .65);
-		}
-	} else if (input.flux) world.missFlux = world.time;
-	let planeExchange = 0;
-	let hottest = world.planeC;
-	for (const def of scenario.pads) {
-		const rt = padRuntime(world, def.id);
-		const contacted = Boolean(hit && hit.id === def.id && input.contacting);
-		const h = contacted ? (8 + input.pressure * 22) * af : 0;
-		const pk = scenario.planeK * def.couple;
-		const leak = pk * (rt.temp - world.planeC);
-		const conv = CONV * (rt.temp - 25);
-		let q = h * (world.tipC - rt.temp) - leak - conv;
-		if (rt.flux > 0 && rt.temp > 120) q -= 1.4 * rt.flux;
-		rt.temp = clamp(rt.temp + q / def.C * dt, 25, 460);
-		rt.contactH = h;
-		const denom = h + pk + CONV;
-		rt.eq = (h * world.tipC + pk * world.planeC + CONV * 25) / denom;
-		rt.sens = h > 0 ? h / denom : 0;
-		rt.dwell = contacted ? rt.dwell + dt : 0;
-		planeExchange += pk * (rt.temp - world.planeC);
-		if (def.couplesDie) hottest = Math.max(hottest, rt.temp);
-		if (contacted && input.feeding) {
-			const accept = rt.temp > 209 ? 1 : .55;
-			rt.solderMg += scenario.feedRate * dt * accept;
-			if (rt.temp < 213) rt.voidRisk += .55 * dt;
-		}
-		if (rt.temp > 150 && rt.flux < .1) rt.oxidation += dt * .22;
-		if (rt.flux > .45) rt.oxidation = Math.max(0, rt.oxidation - dt * .45);
-		if (rt.temp > 130 && rt.flux > 0) rt.flux = Math.max(0, rt.flux - dt * .075 * (rt.temp / 220));
-		if (rt.temp >= 217 && rt.flux > .08 && rt.solderMg > .035 && rt.oxidation < .85) {
-			const ox = rt.oxidation > .45 ? .2 : 1;
-			const rate = (.42 * rt.flux + .22) * (contacted ? 1 : .15) * ox * (.55 + .45 * af);
-			rt.wetting = clamp(rt.wetting + rate * dt, 0, 1);
-			rt.imc += dt * (.32 + Math.max(0, rt.temp - 217) / 55);
-		}
-		if (rt.temp > 270 && rt.flux < .12 && contacted) rt.voidRisk += .08 * dt;
-		if (rt.temp > 292) {
-			const over = (rt.temp - 292) / 52;
-			const press = Math.max(0, input.pressure - .4);
-			const weak = Math.max(.12, 1.2 - def.anchor);
-			if (contacted) rt.lift = clamp(rt.lift + dt * over * press * weak * 2.5, 0, 1);
-		}
-		if (rt.temp > 348) rt.burned = clamp(rt.burned + dt * ((rt.temp - 348) / 70), 0, 1);
-		if (!rt.bridged && rt.solderMg > def.bridgeAt) for (const nid of def.neighbors) {
-			rt.bridged = true;
-			const nb = padRuntime(world, nid);
-			const nd = scenario.pads.find((p) => p.id === nid);
-			if (nb && nd) {
-				nb.bridged = true;
-				nb.solderMg = Math.max(nb.solderMg, nd.bridgeAt * .55);
-			}
-		}
-		if (def.wire && !rt.wireCaptured && rt.wetting > .45 && rt.solderMg >= .07 && rt.solderMg <= def.volHi + .02 && rt.lift < .28 && !rt.bridged) rt.wireCaptured = true;
-	}
-	const preheatPull = (input.preheat - world.planeC) * .28;
-	const planeLoss = (world.planeC - 25) * .02;
-	world.planeC = clamp(world.planeC + dt * (planeExchange / scenario.planeC + preheatPull - planeLoss), 25, 220);
-	const dieSource = Math.max(world.planeC, hottest);
-	world.dieC += dt * ((dieSource - world.dieC) * scenario.dieK - (world.dieC - 25) * .04);
-	world.dieC = clamp(world.dieC, 25, 260);
-	if (world.dieC > scenario.dieLimit) world.dieDamage += dt * (world.dieC - scenario.dieLimit) * .18;
-	const fumeTarget = input.contacting && world.tipC > 280 ? 1 : 0;
-	world.fumes += (fumeTarget - world.fumes) * (1 - Math.exp(-dt * 3));
-}
 function advise(world, scenario, input) {
 	const hit = input.inside && input.contacting ? hitPad(scenario, input.x, input.y) : null;
 	const rt = hit ? world.pads.find((p) => p.id === hit.id) : void 0;
@@ -884,17 +969,39 @@ var hands = {
 	inside: true,
 	contacting: false,
 	feeding: false,
-	flux: false
+	flux: false,
+	pressureOverride: null
+};
+var hapticMem = freshHaptics();
+var benchLoop = {
+	xr: false,
+	frame: {
+		x: 140,
+		y: 120,
+		w: 720,
+		h: 420
+	},
+	phase: () => "run",
+	run: (_dt) => {}
+};
+var quietFeel = {
+	strong: 0,
+	weak: 0,
+	label: "Grip is quiet.",
+	event: null,
+	eventAge: 10
 };
 var session = {
 	scenario: getScenario("smd"),
 	world: createWorld(getScenario("smd"), 340),
 	traces: [],
-	traceAcc: 0
+	traceAcc: 0,
+	feel: quietFeel
 };
 var firstPad = session.scenario.pads[0];
 hands.x = firstPad.x + firstPad.w / 2;
 hands.y = firstPad.y + firstPad.h / 2;
+benchLoop.frame = session.scenario.frame;
 function snapshot() {
 	const scenario = session.scenario;
 	const hit = hands.inside ? hitPad(scenario, hands.x, hands.y) : null;
@@ -920,7 +1027,7 @@ function toolFrom(get) {
 		flux: false,
 		tipSet: get().tipSet,
 		angle: get().angle,
-		pressure: get().pressure,
+		pressure: hands.pressureOverride ?? get().pressure,
 		preheat: get().preheat
 	};
 }
@@ -939,6 +1046,9 @@ function bootScenario(id, tip) {
 	session.world = createWorld(scenario, tip);
 	session.traces = [];
 	session.traceAcc = 0;
+	session.feel = quietFeel;
+	Object.assign(hapticMem, freshHaptics());
+	benchLoop.frame = scenario.frame;
 	placeIron(scenario);
 }
 var useBench = create((set, get) => ({
@@ -949,6 +1059,8 @@ var useBench = create((set, get) => ({
 	pressure: .32,
 	preheat: 25,
 	ir: false,
+	hapticsOn: false,
+	feel: quietFeel,
 	coach: {
 		level: "info",
 		text: "Land the face on pad A. Flux first, then heat through 217°C before you feed."
@@ -961,6 +1073,7 @@ var useBench = create((set, get) => ({
 	setPressure: (pressure) => set({ pressure }),
 	setPreheat: (preheat) => set({ preheat }),
 	toggleIr: () => set({ ir: !get().ir }),
+	toggleHaptics: () => set({ hapticsOn: !get().hapticsOn }),
 	setRecords: (records) => set({ records }),
 	load: (id) => {
 		bootScenario(id, get().tipSet);
@@ -970,7 +1083,8 @@ var useBench = create((set, get) => ({
 			phase: "run",
 			result: null,
 			snap: snapshot(),
-			coach
+			coach,
+			feel: quietFeel
 		});
 	},
 	applySpec: () => {
@@ -1011,10 +1125,12 @@ var useBench = create((set, get) => ({
 		const coach = advise(session.world, session.scenario, toolFrom(get));
 		set({
 			snap: snapshot(),
-			coach
+			coach,
+			feel: session.feel
 		});
 	}
 }));
+benchLoop.phase = () => useBench.getState().phase;
 function stepFrame(dt, flux) {
 	const state = useBench.getState();
 	if (state.phase !== "run") return;
@@ -1043,6 +1159,350 @@ function stepFrame(dt, flux) {
 		});
 		if (session.traces.length > 1600) session.traces.shift();
 	}
+}
+function xrSystem() {
+	return navigator.xr ?? null;
+}
+/** XR input gamepads. These do not show up in navigator.getGamepads(). */
+var xrPads = [];
+var active = null;
+function headsetLinked() {
+	return active !== null;
+}
+function rotate(q, v) {
+	const { x, y, z, w } = q;
+	const [vx, vy, vz] = v;
+	const tx = 2 * (y * vz - z * vy);
+	const ty = 2 * (z * vx - x * vz);
+	const tz = 2 * (x * vy - y * vx);
+	return [
+		vx + w * tx + (y * tz - z * ty),
+		vy + w * ty + (z * tx - x * tz),
+		vz + w * tz + (x * ty - y * tx)
+	];
+}
+var QUAD = {
+	z: -1.25,
+	x0: -.82,
+	x1: .82,
+	y0: 1.02,
+	y1: 1.94
+};
+function aimFromRay(pos, dir) {
+	if (Math.abs(dir[2]) < 1e-4) return false;
+	const t = (QUAD.z - pos.z) / dir[2];
+	if (t < .05 || t > 4) return false;
+	const x = pos.x + dir[0] * t;
+	const y = pos.y + dir[1] * t;
+	if (x < QUAD.x0 || x > QUAD.x1 || y < QUAD.y0 || y > QUAD.y1) return false;
+	const frame = benchLoop.frame;
+	const u = (x - QUAD.x0) / (QUAD.x1 - QUAD.x0);
+	const v = (y - QUAD.y0) / (QUAD.y1 - QUAD.y0);
+	hands.x = frame.x + u * frame.w;
+	hands.y = frame.y + (1 - v) * frame.h;
+	hands.inside = true;
+	return true;
+}
+function compile(context, type, src) {
+	const shader = context.createShader(type);
+	if (!shader) throw new Error("No shader");
+	context.shaderSource(shader, src);
+	context.compileShader(shader);
+	if (!context.getShaderParameter(shader, context.COMPILE_STATUS)) throw new Error(context.getShaderInfoLog(shader) || "Shader failed");
+	return shader;
+}
+function makeGl(context) {
+	const vs = compile(context, context.VERTEX_SHADER, `attribute vec3 aPos; attribute vec2 aUv; uniform mat4 uProj; uniform mat4 uView; varying vec2 vUv;
+     void main(){ vUv = aUv; gl_Position = uProj * uView * vec4(aPos, 1.0); }`);
+	const fs = compile(context, context.FRAGMENT_SHADER, `precision mediump float; uniform sampler2D uTex; varying vec2 vUv;
+     void main(){ gl_FragColor = texture2D(uTex, vec2(vUv.x, 1.0 - vUv.y)); }`);
+	const program = context.createProgram();
+	if (!program) throw new Error("No program");
+	context.attachShader(program, vs);
+	context.attachShader(program, fs);
+	context.linkProgram(program);
+	if (!context.getProgramParameter(program, context.LINK_STATUS)) throw new Error(context.getProgramInfoLog(program) || "Link failed");
+	const positions = new Float32Array([
+		QUAD.x0,
+		QUAD.y0,
+		QUAD.z,
+		QUAD.x1,
+		QUAD.y0,
+		QUAD.z,
+		QUAD.x0,
+		QUAD.y1,
+		QUAD.z,
+		QUAD.x1,
+		QUAD.y0,
+		QUAD.z,
+		QUAD.x1,
+		QUAD.y1,
+		QUAD.z,
+		QUAD.x0,
+		QUAD.y1,
+		QUAD.z
+	]);
+	const uvs = new Float32Array([
+		0,
+		0,
+		1,
+		0,
+		0,
+		1,
+		1,
+		0,
+		1,
+		1,
+		0,
+		1
+	]);
+	const buf = context.createBuffer();
+	context.bindBuffer(context.ARRAY_BUFFER, buf);
+	context.bufferData(context.ARRAY_BUFFER, positions, context.STATIC_DRAW);
+	const uvb = context.createBuffer();
+	context.bindBuffer(context.ARRAY_BUFFER, uvb);
+	context.bufferData(context.ARRAY_BUFFER, uvs, context.STATIC_DRAW);
+	context.useProgram(program);
+	const posLoc = context.getAttribLocation(program, "aPos");
+	const uvLoc = context.getAttribLocation(program, "aUv");
+	context.bindBuffer(context.ARRAY_BUFFER, buf);
+	context.enableVertexAttribArray(posLoc);
+	context.vertexAttribPointer(posLoc, 3, context.FLOAT, false, 0, 0);
+	context.bindBuffer(context.ARRAY_BUFFER, uvb);
+	context.enableVertexAttribArray(uvLoc);
+	context.vertexAttribPointer(uvLoc, 2, context.FLOAT, false, 0, 0);
+	const tex = context.createTexture();
+	if (!tex) throw new Error("No texture");
+	context.bindTexture(context.TEXTURE_2D, tex);
+	context.texParameteri(context.TEXTURE_2D, context.TEXTURE_MIN_FILTER, context.LINEAR);
+	context.texParameteri(context.TEXTURE_2D, context.TEXTURE_WRAP_S, context.CLAMP_TO_EDGE);
+	context.texParameteri(context.TEXTURE_2D, context.TEXTURE_WRAP_T, context.CLAMP_TO_EDGE);
+	return {
+		program,
+		tex
+	};
+}
+async function toggleHeadset(board) {
+	if (active) {
+		const ending = active;
+		active = null;
+		benchLoop.xr = false;
+		hands.pressureOverride = null;
+		xrPads.length = 0;
+		await ending.end();
+		return "Headset unlinked. The bench is flat again.";
+	}
+	const xr = xrSystem();
+	if (!xr) return "This browser has no WebXR. Arm haptics for a gamepad or this phone.";
+	if (!await xr.isSessionSupported("immersive-vr").catch(() => false)) return "No immersive headset from here. Open Padline in the headset browser.";
+	const context = document.createElement("canvas").getContext("webgl", { xrCompatible: true });
+	if (!context || !("createShader" in context)) return "WebGL is unavailable, so the headset view cannot start.";
+	await context.makeXRCompatible?.();
+	let session;
+	try {
+		session = await xr.requestSession("immersive-vr", { optionalFeatures: ["local-floor"] });
+	} catch (err) {
+		const msg = err instanceof Error ? err.message : "";
+		if (/not allowed|denied|secure|permission/i.test(msg)) return "The headset was blocked from this frame. Open Padline in the headset browser and press Headset again.";
+		return msg || "The headset did not start.";
+	}
+	const layer = new globalThis.XRWebGLLayer(session, context);
+	await session.updateRenderState({ baseLayer: layer });
+	let space;
+	try {
+		space = await session.requestReferenceSpace("local-floor");
+	} catch {
+		space = await session.requestReferenceSpace("local");
+	}
+	const { program, tex } = makeGl(context);
+	const uProj = context.getUniformLocation(program, "uProj");
+	const uView = context.getUniformLocation(program, "uView");
+	active = session;
+	benchLoop.xr = true;
+	session.addEventListener("end", () => {
+		active = null;
+		benchLoop.xr = false;
+		hands.pressureOverride = null;
+		hands.contacting = false;
+		xrPads.length = 0;
+	});
+	let last = performance.now();
+	const tick = (time, frame) => {
+		if (active !== session) return;
+		const now = time || performance.now();
+		const dt = Math.min(.05, (now - last) / 1e3);
+		last = now;
+		const inputs = session.inputSources ?? [];
+		xrPads.length = 0;
+		let triggered = false;
+		let squeeze = 0;
+		for (const source of inputs) {
+			const trigger = source.gamepad?.buttons[0];
+			const grip = source.gamepad?.buttons[1];
+			if (source.gamepad) xrPads.push({
+				pad: source.gamepad,
+				live: (trigger?.value ?? 0) > .2 || (grip?.value ?? 0) > .12
+			});
+			const pose = frame.getPose(source.targetRaySpace, space);
+			if (pose && trigger && trigger.value > .35) {
+				const dir = rotate(pose.transform.orientation, [
+					0,
+					0,
+					-1
+				]);
+				if (aimFromRay(pose.transform.position, dir)) triggered = true;
+			}
+			if (grip) squeeze = Math.max(squeeze, grip.value);
+		}
+		hands.contacting = triggered && benchLoop.phase() === "run";
+		hands.pressureOverride = inputs.length ? .18 + squeeze * .62 : null;
+		benchLoop.run(dt);
+		const pose = frame.getViewerPose(space);
+		const base = layer;
+		const fb = layer.framebuffer;
+		context.bindFramebuffer(context.FRAMEBUFFER, fb);
+		context.useProgram(program);
+		if (board.width > 0) {
+			context.bindTexture(context.TEXTURE_2D, tex);
+			context.texImage2D(context.TEXTURE_2D, 0, context.RGBA, context.RGBA, context.UNSIGNED_BYTE, board);
+		}
+		if (pose) for (const view of pose.views) {
+			const vp = base.getViewport(view);
+			context.viewport(vp.x, vp.y, vp.width, vp.height);
+			context.uniformMatrix4fv(uProj, false, view.projectionMatrix);
+			context.uniformMatrix4fv(uView, false, view.transform.inverse.matrix);
+			context.drawArrays(context.TRIANGLES, 0, 6);
+		}
+		session.requestAnimationFrame(tick);
+	};
+	session.requestAnimationFrame(tick);
+	return "Linked. Trigger is contact. Squeeze is force. The grip follows the bus.";
+}
+var hapticBus = {
+	sink: "none",
+	feel: {
+		strong: 0,
+		weak: 0,
+		label: "Grip is quiet.",
+		event: null,
+		eventAge: 10
+	}
+};
+function actuatorOf(pad) {
+	if (pad.vibrationActuator) return pad.vibrationActuator;
+	return pad.hapticActuators?.[0] ?? null;
+}
+var lastPlay = 0;
+var lastBuzz = 0;
+var lastGrip = 0;
+var gripHot = false;
+function pattern(event) {
+	if (event === "lift") return [
+		50,
+		30,
+		90
+	];
+	if (event === "die") return [
+		28,
+		24,
+		28,
+		24,
+		28
+	];
+	if (event === "bridge") return [
+		36,
+		40,
+		36
+	];
+	if (event === "capture") return [18];
+	if (event === "liquidus") return [26];
+	return [22];
+}
+function resetActuator(pad) {
+	actuatorOf(pad)?.reset().catch(() => {});
+}
+function pulseGrip(pad, intensity, duration, feel) {
+	const act = actuatorOf(pad);
+	if (!act) return;
+	if (act.pulse) {
+		act.pulse(intensity, duration).catch(() => {});
+		return;
+	}
+	act.playEffect("dual-rumble", {
+		duration,
+		strongMagnitude: Math.min(1, feel.strong),
+		weakMagnitude: Math.min(1, feel.weak)
+	}).catch(() => {});
+}
+function driveGrip(feel, now, edge) {
+	if (!(headsetLinked() || xrPads.length > 0)) {
+		gripHot = false;
+		return false;
+	}
+	const intensity = gripIntensity(feel);
+	if (intensity < .04) {
+		if (gripHot) {
+			gripHot = false;
+			for (const entry of xrPads) resetActuator(entry.pad);
+		}
+		return true;
+	}
+	if (xrPads.length === 0) return true;
+	if (!edge && now - lastGrip < 40) return true;
+	lastGrip = now;
+	gripHot = true;
+	const alarm = feel.event === "die" || feel.event === "bridge" || feel.event === "lift";
+	const anyLive = xrPads.some((entry) => entry.live);
+	for (const entry of xrPads) {
+		const scale = alarm || !anyLive || entry.live ? 1 : .28;
+		pulseGrip(entry.pad, Math.min(1, intensity * scale), edge ? 70 : 60, feel);
+	}
+	return true;
+}
+function driveHaptics(feel, dt, armed) {
+	hapticBus.feel = feel;
+	if (!armed) {
+		if (gripHot) silenceHaptics();
+		hapticBus.sink = "idle";
+		return;
+	}
+	const now = performance.now();
+	const edge = Boolean(feel.event) && feel.eventAge <= dt + .002;
+	const canVibrate = typeof navigator !== "undefined" && typeof navigator.vibrate === "function";
+	if (canVibrate && edge && feel.event) navigator.vibrate(pattern(feel.event));
+	else if (canVibrate && feel.weak > .42 && now - lastBuzz > 280) {
+		lastBuzz = now;
+		navigator.vibrate(16);
+	}
+	let rumbled = false;
+	if (now - lastPlay > 80 || edge) {
+		lastPlay = now;
+		const pads = navigator.getGamepads?.() ?? [];
+		for (const pad of pads) {
+			if (!pad) continue;
+			const act = actuatorOf(pad);
+			if (!act) continue;
+			rumbled = true;
+			act.playEffect("dual-rumble", {
+				duration: 110,
+				strongMagnitude: feel.strong,
+				weakMagnitude: feel.weak
+			}).catch(() => {});
+		}
+	}
+	hapticBus.sink = driveGrip(feel, now, edge) ? "grip" : rumbled ? "rumble" : canVibrate && (edge || feel.weak > .42) ? "vibrate" : "none";
+}
+function silenceHaptics() {
+	gripHot = false;
+	if (typeof navigator === "undefined") return;
+	navigator.vibrate?.(0);
+	const pads = navigator.getGamepads?.() ?? [];
+	for (const pad of pads) {
+		if (!pad) continue;
+		resetActuator(pad);
+	}
+	for (const entry of xrPads) resetActuator(entry.pad);
+	hapticBus.sink = "idle";
 }
 var STEP = 1 / 60;
 function camera(viewW, viewH, frame) {
@@ -1457,10 +1917,10 @@ function Microscope() {
 		let last = performance.now();
 		let acc = 0;
 		let published = 0;
-		const frame = (now) => {
-			const dt = Math.min(.05, (now - last) / 1e3);
-			last = now;
-			if (useBench.getState().phase === "run") {
+		let wasArmed = false;
+		const advance = (dt, now) => {
+			const state = useBench.getState();
+			if (state.phase === "run") {
 				acc += dt;
 				let flux = hands.flux;
 				hands.flux = false;
@@ -1471,9 +1931,26 @@ function Microscope() {
 				}
 			}
 			paint(canvas);
+			const feel = state.phase === "run" ? stepHaptics(hapticMem, session.world, session.scenario, hands.x, hands.y, hands.contacting, hands.pressureOverride ?? state.pressure, dt) : stepHaptics(hapticMem, session.world, session.scenario, hands.x, hands.y, false, 0, dt);
+			session.feel = feel;
+			if (state.hapticsOn) {
+				driveHaptics(feel, dt, true);
+				wasArmed = true;
+			} else if (wasArmed) {
+				silenceHaptics();
+				wasArmed = false;
+			}
 			if (now - published > 120) {
 				published = now;
 				useBench.getState().publish();
+			}
+		};
+		benchLoop.run = (dt) => advance(dt, performance.now());
+		const frame = (now) => {
+			if (!benchLoop.xr) {
+				const dt = Math.min(.05, (now - last) / 1e3);
+				last = now;
+				advance(dt, now);
 			}
 			raf = requestAnimationFrame(frame);
 		};
@@ -1777,132 +2254,237 @@ function Bench() {
 				}),
 				/* @__PURE__ */ (0, import_jsx_runtime.jsx)("aside", {
 					className: "order-3 flex flex-col gap-3 md:min-h-0 md:overflow-y-auto",
-					children: phase === "debrief" && result ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Debrief, {}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						className: "rounded-xl bg-elevated p-4",
-						children: [
-							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-								className: "flex items-center justify-between",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", {
-									className: "text-sm font-medium",
-									children: "Iron"
-								}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-									className: "font-mono text-sm tabular-nums text-muted",
-									children: [Math.round(snap.tipC), "°C"]
-								})]
-							}),
-							/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Slider, {
-								label: "Tip setpoint",
-								min: 250,
-								max: 420,
-								step: 5,
-								value: tipSet,
-								unit: "°C",
-								onChange: (n) => useBench.getState().setTip(n)
-							}),
-							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-								className: "mt-3 flex items-center gap-3",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(AngleMark, { deg: angle }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-									className: "min-w-0 flex-1",
-									children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Slider, {
-										label: "Face angle",
-										min: 20,
-										max: 75,
-										step: 1,
-										value: angle,
-										unit: "°",
-										onChange: (n) => useBench.getState().setAngle(n)
-									})
-								})]
-							}),
-							/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Slider, {
-								label: "Pressure",
-								min: .1,
-								max: .9,
-								step: .01,
-								value: pressure,
-								display: `${pressureWord(pressure)} ${Math.round(pressure * 100)}%`,
-								onChange: (n) => useBench.getState().setPressure(n)
-							}),
-							/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Slider, {
-								label: "Plane preheat",
-								min: 25,
-								max: 140,
-								step: 5,
-								value: preheat,
-								unit: "°C",
-								onChange: (n) => useBench.getState().setPreheat(n)
-							})
-						]
-					}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						className: "rounded-xl bg-elevated p-4",
-						children: [
-							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", {
-								className: "text-sm font-medium",
-								children: "Thermal RC"
-							}),
-							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-								className: "mt-1 font-mono text-xs text-faint",
-								children: "SAC305 liquidus 217°C · tip, pad, plane, die"
-							}),
-							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-								className: "mt-3 flex flex-col gap-2",
-								children: [
-									/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Rail, {
-										label: "Tip",
-										value: snap.tipC
-									}),
-									/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Rail, {
-										label: "Pad",
-										value: activeRt?.temp ?? 25,
-										mark: 217
-									}),
-									/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Rail, {
-										label: "Plane",
-										value: snap.planeC
-									}),
-									/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Rail, {
-										label: scenario.dieName,
-										value: snap.dieC,
-										mark: scenario.dieK >= .05 ? scenario.dieLimit : void 0
-									})
-								]
-							}),
-							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
-								className: "mt-3 font-mono text-xs tabular-nums text-muted",
-								children: [
-									active.name,
-									" · eq ",
-									Math.round(activeRt?.eq ?? 25),
-									"°C · sens",
-									" ",
-									(activeRt?.sens ?? 0).toFixed(2),
-									" °/° · flux ",
-									Math.round((activeRt?.flux ?? 0) * 100),
-									"%"
-								]
-							}),
-							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("ul", {
-								className: "mt-3 flex flex-col gap-1",
-								children: scenario.pads.filter((p) => p.target).map((p) => {
-									const word = padStatus(p);
-									return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("li", {
-										className: "flex items-center justify-between text-sm",
-										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-											className: "text-muted",
-											children: p.name
-										}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-											className: `font-mono text-xs ${statusClass(word)}`,
-											children: word
-										})]
-									}, p.id);
+					children: phase === "debrief" && result ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Debrief, {}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
+						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "rounded-xl bg-elevated p-4",
+							children: [
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "flex items-center justify-between",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", {
+										className: "text-sm font-medium",
+										children: "Iron"
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+										className: "font-mono text-sm tabular-nums text-muted",
+										children: [Math.round(snap.tipC), "°C"]
+									})]
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Slider, {
+									label: "Tip setpoint",
+									min: 250,
+									max: 420,
+									step: 5,
+									value: tipSet,
+									unit: "°C",
+									onChange: (n) => useBench.getState().setTip(n)
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "mt-3 flex items-center gap-3",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(AngleMark, { deg: angle }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+										className: "min-w-0 flex-1",
+										children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Slider, {
+											label: "Face angle",
+											min: 20,
+											max: 75,
+											step: 1,
+											value: angle,
+											unit: "°",
+											onChange: (n) => useBench.getState().setAngle(n)
+										})
+									})]
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Slider, {
+									label: "Pressure",
+									min: .1,
+									max: .9,
+									step: .01,
+									value: pressure,
+									display: `${pressureWord(pressure)} ${Math.round(pressure * 100)}%`,
+									onChange: (n) => useBench.getState().setPressure(n)
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Slider, {
+									label: "Plane preheat",
+									min: 25,
+									max: 140,
+									step: 5,
+									value: preheat,
+									unit: "°C",
+									onChange: (n) => useBench.getState().setPreheat(n)
 								})
-							})
-						]
-					})] })
+							]
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "rounded-xl bg-elevated p-4",
+							children: [
+								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", {
+									className: "text-sm font-medium",
+									children: "Thermal RC"
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+									className: "mt-1 font-mono text-xs text-faint",
+									children: "SAC305 liquidus 217°C · tip, pad, plane, die"
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "mt-3 flex flex-col gap-2",
+									children: [
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Rail, {
+											label: "Tip",
+											value: snap.tipC
+										}),
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Rail, {
+											label: "Pad",
+											value: activeRt?.temp ?? 25,
+											mark: 217
+										}),
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Rail, {
+											label: "Plane",
+											value: snap.planeC
+										}),
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Rail, {
+											label: scenario.dieName,
+											value: snap.dieC,
+											mark: scenario.dieK >= .05 ? scenario.dieLimit : void 0
+										})
+									]
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+									className: "mt-3 font-mono text-xs tabular-nums text-muted",
+									children: [
+										active.name,
+										" · eq ",
+										Math.round(activeRt?.eq ?? 25),
+										"°C · sens",
+										" ",
+										(activeRt?.sens ?? 0).toFixed(2),
+										" °/° · flux ",
+										Math.round((activeRt?.flux ?? 0) * 100),
+										"%"
+									]
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("ul", {
+									className: "mt-3 flex flex-col gap-1",
+									children: scenario.pads.filter((p) => p.target).map((p) => {
+										const word = padStatus(p);
+										return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("li", {
+											className: "flex items-center justify-between text-sm",
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+												className: "text-muted",
+												children: p.name
+											}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+												className: `font-mono text-xs ${statusClass(word)}`,
+												children: word
+											})]
+										}, p.id);
+									})
+								})
+							]
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)(HapticPanel, {})
+					] })
 				})
 			]
 		})]
 	});
+}
+function HapticPanel() {
+	const armed = useBench((s) => s.hapticsOn);
+	const feel = useBench((s) => s.feel);
+	const [note, setNote] = (0, import_react.useState)("Arm the bus, then hold the iron on a pad. The grip bar is what a headset motor plays.");
+	const [linked, setLinked] = (0, import_react.useState)(false);
+	const sink = !armed ? "Disarmed" : hapticBus.sink === "grip" ? "Headset grip" : hapticBus.sink === "rumble" ? "Dual-rumble controller" : hapticBus.sink === "vibrate" ? "Device vibration" : "No actuator on this device";
+	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+		className: "rounded-xl bg-elevated p-4",
+		children: [
+			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+				className: "flex items-center justify-between gap-3",
+				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", {
+					className: "text-sm font-medium",
+					children: "Haptic bus"
+				}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+					className: "font-mono text-xs text-faint",
+					children: sink
+				})]
+			}),
+			/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+				className: "mt-2 text-sm text-muted",
+				children: feel.label
+			}),
+			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+				className: "mt-3 flex flex-col gap-2",
+				children: [
+					/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Channel, {
+						label: "Strong",
+						hint: "Force and shocks",
+						value: feel.strong
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Channel, {
+						label: "Weak",
+						hint: "Pad heat",
+						value: feel.weak
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Channel, {
+						label: "Grip",
+						hint: "Headset motor",
+						value: gripIntensity(feel)
+					})
+				]
+			}),
+			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+				className: "mt-3 flex flex-wrap gap-2",
+				children: [
+					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+						type: "button",
+						"aria-pressed": armed,
+						onClick: () => useBench.getState().toggleHaptics(),
+						className: `min-h-11 rounded-sm px-3 text-sm font-medium ${armed ? "bg-accent text-accent-fg" : "border border-line bg-subtle"}`,
+						children: armed ? "Haptics armed" : "Arm haptics"
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+						type: "button",
+						onClick: () => {
+							if (!useBench.getState().hapticsOn) useBench.getState().toggleHaptics();
+							testPulse(hapticMem);
+						},
+						className: "min-h-11 rounded-sm border border-line bg-subtle px-3 text-sm font-medium",
+						children: "Pulse"
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+						type: "button",
+						"aria-pressed": linked,
+						onClick: () => {
+							const canvas = document.querySelector("canvas");
+							if (!(canvas instanceof HTMLCanvasElement)) return;
+							if (!useBench.getState().hapticsOn) useBench.getState().toggleHaptics();
+							toggleHeadset(canvas).then((msg) => {
+								setNote(msg);
+								setLinked(msg.startsWith("Linked"));
+							});
+						},
+						className: `min-h-11 rounded-sm px-3 text-sm font-medium ${linked ? "bg-accent text-accent-fg" : "border border-line bg-subtle"}`,
+						children: linked ? "Unlink headset" : "Headset"
+					})
+				]
+			}),
+			/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+				className: "mt-3 text-xs text-faint",
+				children: note
+			})
+		]
+	});
+}
+function Channel({ label, hint, value }) {
+	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+		className: "flex items-center justify-between text-xs text-muted",
+		children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: label }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+			className: "text-faint",
+			children: hint
+		})]
+	}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+		className: "mt-1 h-1 rounded-full bg-subtle",
+		children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+			className: "h-1 rounded-full bg-accent",
+			style: { width: `${Math.round(value * 100)}%` }
+		})
+	})] });
 }
 function Slider({ label, min, max, step, value, unit, display, onChange }) {
 	const id = label.replace(/\s+/g, "-").toLowerCase();

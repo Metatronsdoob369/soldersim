@@ -1,8 +1,11 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
+import { gripIntensity, testPulse } from "@/lib/solder/haptics";
 import { SCENARIOS } from "@/lib/solder/scenarios";
 import type { Metric, PadDef, Sample } from "@/lib/solder/types";
+import { hapticBus } from "./haptic-out";
 import { Microscope } from "./microscope";
-import { hands, RECORD_KEY, session, useBench, type Records } from "./session";
+import { hands, hapticMem, RECORD_KEY, session, useBench, type Records } from "./session";
+import { toggleHeadset } from "./xr-link";
 
 function pressureWord(value: number): string {
   if (value < 0.34) return "Light";
@@ -332,9 +335,96 @@ export function Bench() {
                     })}
                 </ul>
               </div>
+              <HapticPanel />
             </>
           )}
         </aside>
+      </div>
+    </div>
+  );
+}
+
+function HapticPanel() {
+  const armed = useBench((s) => s.hapticsOn);
+  const feel = useBench((s) => s.feel);
+  const [note, setNote] = useState("Arm the bus, then hold the iron on a pad. The grip bar is what a headset motor plays.");
+  const [linked, setLinked] = useState(false);
+  const sink = !armed
+    ? "Disarmed"
+    : hapticBus.sink === "grip"
+      ? "Headset grip"
+      : hapticBus.sink === "rumble"
+        ? "Dual-rumble controller"
+        : hapticBus.sink === "vibrate"
+          ? "Device vibration"
+          : "No actuator on this device";
+
+  return (
+    <div className="rounded-xl bg-elevated p-4">
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="text-sm font-medium">Haptic bus</h2>
+        <span className="font-mono text-xs text-faint">{sink}</span>
+      </div>
+      <p className="mt-2 text-sm text-muted">{feel.label}</p>
+      <div className="mt-3 flex flex-col gap-2">
+        <Channel label="Strong" hint="Force and shocks" value={feel.strong} />
+        <Channel label="Weak" hint="Pad heat" value={feel.weak} />
+        <Channel label="Grip" hint="Headset motor" value={gripIntensity(feel)} />
+      </div>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button
+          type="button"
+          aria-pressed={armed}
+          onClick={() => useBench.getState().toggleHaptics()}
+          className={`min-h-11 rounded-sm px-3 text-sm font-medium ${
+            armed ? "bg-accent text-accent-fg" : "border border-line bg-subtle"
+          }`}
+        >
+          {armed ? "Haptics armed" : "Arm haptics"}
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            if (!useBench.getState().hapticsOn) useBench.getState().toggleHaptics();
+            testPulse(hapticMem);
+          }}
+          className="min-h-11 rounded-sm border border-line bg-subtle px-3 text-sm font-medium"
+        >
+          Pulse
+        </button>
+        <button
+          type="button"
+          aria-pressed={linked}
+          onClick={() => {
+            const canvas = document.querySelector("canvas");
+            if (!(canvas instanceof HTMLCanvasElement)) return;
+            if (!useBench.getState().hapticsOn) useBench.getState().toggleHaptics();
+            void toggleHeadset(canvas).then((msg) => {
+              setNote(msg);
+              setLinked(msg.startsWith("Linked"));
+            });
+          }}
+          className={`min-h-11 rounded-sm px-3 text-sm font-medium ${
+            linked ? "bg-accent text-accent-fg" : "border border-line bg-subtle"
+          }`}
+        >
+          {linked ? "Unlink headset" : "Headset"}
+        </button>
+      </div>
+      <p className="mt-3 text-xs text-faint">{note}</p>
+    </div>
+  );
+}
+
+function Channel({ label, hint, value }: { label: string; hint: string; value: number }) {
+  return (
+    <div>
+      <div className="flex items-center justify-between text-xs text-muted">
+        <span>{label}</span>
+        <span className="text-faint">{hint}</span>
+      </div>
+      <div className="mt-1 h-1 rounded-full bg-subtle">
+        <div className="h-1 rounded-full bg-accent" style={{ width: `${Math.round(value * 100)}%` }} />
       </div>
     </div>
   );
