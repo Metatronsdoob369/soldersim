@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { gripIntensity, testPulse } from "@/lib/solder/haptics";
 import { SCENARIOS } from "@/lib/solder/scenarios";
 import type { Metric, PadDef, Sample } from "@/lib/solder/types";
@@ -184,12 +184,17 @@ export function Bench() {
             <div className="pointer-events-none absolute bottom-3 right-3 font-mono text-xs tabular-nums text-muted">
               t {snap.time.toFixed(1)}s
             </div>
-            {phase !== "run" ? (
+            {phase === "run" ? (
+              <p className="pointer-events-none absolute bottom-3 left-3 font-mono text-xs text-muted">
+                Aim from the trackpad.
+              </p>
+            ) : (
               <p className="pointer-events-none absolute bottom-3 left-3 max-w-[16rem] font-mono text-xs text-muted">
                 Drag to turn the joint. Scroll to magnify.
               </p>
-            ) : null}
+            )}
           </div>
+          <Trackpad disabled={phase !== "run"} />
           <p
             className={`coach-swap rounded-lg border border-line bg-elevated px-3 py-2 text-sm ${
               coach.level === "danger"
@@ -258,7 +263,7 @@ export function Bench() {
             </button>
           </div>
           <p className="hidden text-xs text-faint md:block">
-            Drag to aim. Hold on the board to heat. Space feeds, F fluxes, I toggles IR, Enter inspects.
+            Drag the trackpad to aim. Hold Heat to apply it. A mouse can still drag the picture. Space feeds, F fluxes, I toggles IR, Enter inspects.
           </p>
         </section>
 
@@ -480,13 +485,67 @@ function Slider({
   );
 }
 
+const TRACK_GAIN = 1.8;
+
+function Trackpad({ disabled }: { disabled: boolean }) {
+  const last = useRef<{ x: number; y: number } | null>(null);
+
+  const nudge = (event: PointerEvent<HTMLDivElement>) => {
+    if (!last.current || disabled || useBench.getState().phase !== "run") return;
+    const dx = event.clientX - last.current.x;
+    const dy = event.clientY - last.current.y;
+    last.current = { x: event.clientX, y: event.clientY };
+    const frame = session.scenario.frame;
+    hands.x = Math.min(frame.x + frame.w, Math.max(frame.x, hands.x + dx * TRACK_GAIN));
+    hands.y = Math.min(frame.y + frame.h, Math.max(frame.y, hands.y + dy * TRACK_GAIN));
+    hands.inside = true;
+  };
+
+  return (
+    <div className="flex gap-2">
+      <div
+        role="application"
+        aria-label="Trackpad. Drag to move the iron. Your finger stays off the joint."
+        className={`flex h-32 min-w-0 flex-1 touch-none flex-col items-center justify-center rounded-xl border border-line bg-subtle ${
+          disabled ? "opacity-40" : ""
+        }`}
+        onPointerDown={(event) => {
+          if (disabled) return;
+          event.currentTarget.setPointerCapture(event.pointerId);
+          last.current = { x: event.clientX, y: event.clientY };
+        }}
+        onPointerMove={nudge}
+        onPointerUp={() => {
+          last.current = null;
+        }}
+        onPointerCancel={() => {
+          last.current = null;
+        }}
+      >
+        <span className="font-mono text-xs text-faint">Trackpad</span>
+        <span className="mt-1 text-sm text-muted">Drag to move the iron</span>
+      </div>
+      <HoldButton
+        label="Heat"
+        disabled={disabled}
+        tall
+        onHold={(down) => {
+          hands.contacting = down && useBench.getState().phase === "run";
+        }}
+      />
+    </div>
+  );
+}
+
 function HoldButton({
   label,
   disabled,
+  tall,
   onHold,
 }: {
   label: string;
   disabled?: boolean;
+  tall?: boolean;
   onHold: (down: boolean) => void;
 }) {
   return (
@@ -494,6 +553,7 @@ function HoldButton({
       type="button"
       disabled={disabled}
       onPointerDown={(event) => {
+        if (disabled) return;
         event.currentTarget.setPointerCapture(event.pointerId);
         onHold(true);
       }}
@@ -502,7 +562,9 @@ function HoldButton({
       onPointerLeave={(event) => {
         if (event.buttons === 0) onHold(false);
       }}
-      className="min-h-11 rounded-sm border border-line bg-subtle px-4 text-sm font-medium disabled:opacity-40"
+      className={`rounded-xl border border-line bg-subtle text-sm font-medium disabled:opacity-40 ${
+        tall ? "h-32 w-20 shrink-0" : "min-h-11 px-4"
+      }`}
     >
       {label}
     </button>

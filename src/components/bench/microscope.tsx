@@ -129,8 +129,9 @@ export function Microscope() {
     <canvas
       ref={ref}
       className="h-full w-full touch-none"
-      aria-label="Microscope view of the board. Drag the iron. Hold to apply heat. After inspect, drag to orbit."
+      aria-label="Microscope view of the board. During a run, move the iron from the trackpad so a finger does not cover the joint. After inspect, drag to orbit."
       onPointerDown={(event) => {
+        if (useBench.getState().phase === "run" && event.pointerType === "touch") return;
         event.currentTarget.setPointerCapture(event.pointerId);
         lastPointer.current = { x: event.clientX, y: event.clientY };
         if (useBench.getState().phase !== "run") {
@@ -141,6 +142,7 @@ export function Microscope() {
         if (aim(event)) hands.contacting = true;
       }}
       onPointerMove={(event) => {
+        if (useBench.getState().phase === "run" && event.pointerType === "touch") return;
         if (orbiting.current && useBench.getState().phase !== "run") {
           const dx = event.clientX - lastPointer.current.x;
           const dy = event.clientY - lastPointer.current.y;
