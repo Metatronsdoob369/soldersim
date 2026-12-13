@@ -6,9 +6,9 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 import {
   appNameFromHost,
-  createHeadInjector,
+  createHeadInjector as createProductionHeadInjector,
   grokXCreatorHeadTags,
-  injectGrokPwaHead,
+  injectGrokPwaHead as injectProductionGrokPwaHead,
   isDocumentPath,
   isInstallQuery,
   publicAppHost,
@@ -20,6 +20,25 @@ import {
 import { renderInstallPage } from "./grok-pwa-plugin.mjs";
 
 const TEMPLATE_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+
+// Generic platform tests must not inherit an application's baked OG identity.
+// Explicit per-test cwd/site fixtures continue to take precedence.
+const ISOLATED_SITE_ROOT = mkdtempSync(join(tmpdir(), "grok-pwa-unit-site-"));
+
+function injectGrokPwaHead(html, ctx = {}) {
+  return injectProductionGrokPwaHead(html, {
+    cwd: ISOLATED_SITE_ROOT,
+    ...ctx,
+  });
+}
+
+function createHeadInjector(ctx = {}) {
+  return createProductionHeadInjector({
+    cwd: ISOLATED_SITE_ROOT,
+    ...ctx,
+  });
+}
+
 
 test("injects before </head>", () => {
   const out = injectGrokPwaHead("<html><head><title>x</title></head><body></body></html>");
