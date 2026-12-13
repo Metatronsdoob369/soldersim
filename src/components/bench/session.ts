@@ -1,5 +1,14 @@
 import { create } from "zustand";
 import { advise } from "@/lib/solder/coach";
+import {
+  AIM_HOVER_Y,
+  applyTrackingLoss,
+  resolveContact,
+  tipFromAim,
+  type ContactResult,
+  type ContactStatus,
+  type Tracking,
+} from "@/lib/solder/contact";
 import { grade } from "@/lib/solder/grade";
 import { freshHaptics, type HapticFeel, type HapticMemory } from "@/lib/solder/haptics";
 import { createWorld, hitPad, stepWorld } from "@/lib/solder/physics";
@@ -21,6 +30,19 @@ export const hands = {
 };
 
 export const hapticMem: HapticMemory = freshHaptics();
+
+export const tipPose: {
+  /** Set only when a device has a measured tip. A board ray must not write this from the button. */
+  measured: { x: number; y: number; z: number } | null;
+  tracking: Tracking;
+  /** After one lost sample, the touchscreen is live again. A missing headset pose does not set this. */
+  resumeLive: boolean;
+} = { measured: null, tracking: "live", resumeLive: false };
+
+export const contactMem: { status: ContactStatus; latest: ContactResult | null } = {
+  status: "none",
+  latest: null,
+};
 
 export const benchLoop = {
   xr: false,
@@ -108,6 +130,25 @@ function placeIron(scenario: Scenario) {
   hands.flux = false;
 }
 
+/** Observe the tip. A lost sample clears contact and feed before the caller steps physics. */
+export function sampleContact(pressure: number): ContactResult {
+  const tracking = tipPose.tracking;
+  if (tracking === "lost") applyTrackingLoss(hands);
+  if (tipPose.resumeLive) {
+    tipPose.tracking = "live";
+    tipPose.resumeLive = false;
+  }
+  const tip = tipPose.measured ?? tipFromAim(hands.x, hands.y, AIM_HOVER_Y);
+  const result = resolveContact(
+    { tip, tracking, pressureProxy: pressure },
+    session.scenario,
+    contactMem.status,
+  );
+  contactMem.status = result.status;
+  contactMem.latest = result;
+  return result;
+}
+
 export function bootScenario(id: string, tip: number) {
   const scenario = getScenario(id);
   session.scenario = scenario;
@@ -117,6 +158,11 @@ export function bootScenario(id: string, tip: number) {
   session.feel = quietFeel;
   Object.assign(hapticMem, freshHaptics());
   benchLoop.frame = scenario.frame;
+  tipPose.measured = null;
+  tipPose.tracking = "live";
+  tipPose.resumeLive = false;
+  contactMem.status = "none";
+  contactMem.latest = null;
   placeIron(scenario);
 }
 
@@ -130,6 +176,7 @@ type BenchState = {
   ir: boolean;
   hapticsOn: boolean;
   feel: HapticFeel;
+  contact: ContactResult | null;
   coach: CoachLine;
   result: Grade | null;
   records: Records;
@@ -157,6 +204,7 @@ export const useBench = create<BenchState>((set, get) => ({
   ir: false,
   hapticsOn: false,
   feel: quietFeel,
+  contact: null,
   coach: {
     level: "info",
     text: "Land the face on pad A. Flux first, then heat through 217°C before you feed.",
@@ -174,7 +222,8 @@ export const useBench = create<BenchState>((set, get) => ({
   load: (id) => {
     bootScenario(id, get().tipSet);
     const coach = advise(session.world, session.scenario, toolFrom(get));
-    set({ scenarioId: id, phase: "run", result: null, snap: snapshot(), coach, feel: quietFeel });
+    const contact = sampleContact(hands.pressureOverride ?? get().pressure);
+    set({ scenarioId: id, phase: "run", result: null, snap: snapshot(), coach, feel: quietFeel, contact });
   },
   applySpec: () => {
     const r = session.scenario.recommended;
@@ -201,16 +250,21 @@ export const useBench = create<BenchState>((set, get) => ({
   publish: () => {
     if (get().phase !== "run") return;
     const coach = advise(session.world, session.scenario, toolFrom(get));
-    set({ snap: snapshot(), coach, feel: session.feel });
+    set({ snap: snapshot(), coach, feel: session.feel, contact: contactMem.latest });
   },
 }));
 
 benchLoop.phase = () => useBench.getState().phase;
 
+sampleContact(useBench.getState().pressure);
+useBench.setState({ contact: contactMem.latest });
+
 export function stepFrame(dt: number, flux: boolean) {
   const state = useBench.getState();
   if (state.phase !== "run") return;
-  const input: ToolInput = { ...toolFrom(() => state), flux };
+  const pressure = hands.pressureOverride ?? state.pressure;
+  sampleContact(pressure);
+  const input: ToolInput = { ...toolFrom(() => state), flux, pressure };
   stepWorld(session.world, session.scenario, input, dt);
   session.traceAcc += dt;
   if (session.traceAcc >= 0.1) {

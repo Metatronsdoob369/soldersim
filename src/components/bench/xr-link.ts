@@ -1,5 +1,6 @@
-import { hands, benchLoop } from "./session";
+import { hands, benchLoop, tipPose } from "./session";
 import { scopePick } from "./scope3d";
+import { applyTrackingLoss } from "@/lib/solder/contact";
 
 type XRSystemMin = {
   isSessionSupported(mode: string): Promise<boolean>;
@@ -195,11 +196,15 @@ export async function toggleHeadset(board: HTMLCanvasElement): Promise<string> {
   const uView = context.getUniformLocation(program, "uView");
   active = session;
   benchLoop.xr = true;
+  tipPose.tracking = "live";
+  tipPose.resumeLive = false;
   session.addEventListener("end", () => {
     active = null;
     benchLoop.xr = false;
     hands.pressureOverride = null;
-    hands.contacting = false;
+    tipPose.tracking = "lost";
+    tipPose.resumeLive = true;
+    applyTrackingLoss(hands);
     xrPads.length = 0;
   });
 
@@ -213,6 +218,7 @@ export async function toggleHeadset(board: HTMLCanvasElement): Promise<string> {
     xrPads.length = 0;
     let triggered = false;
     let squeeze = 0;
+    let posed = 0;
     for (const source of inputs) {
       const trigger = source.gamepad?.buttons[0];
       const grip = source.gamepad?.buttons[1];
@@ -223,11 +229,20 @@ export async function toggleHeadset(board: HTMLCanvasElement): Promise<string> {
         });
       }
       const pose = frame.getPose(source.targetRaySpace, space);
-      if (pose && trigger && trigger.value > 0.35) {
-        const dir = rotate(pose.transform.orientation, [0, 0, -1]);
-        if (aimFromRay(pose.transform.position, dir)) triggered = true;
+      if (pose) {
+        posed += 1;
+        if (trigger && trigger.value > 0.35) {
+          const dir = rotate(pose.transform.orientation, [0, 0, -1]);
+          if (aimFromRay(pose.transform.position, dir)) triggered = true;
+        }
       }
       if (grip) squeeze = Math.max(squeeze, grip.value);
+    }
+    if (inputs.length > 0 && posed === 0) {
+      tipPose.tracking = "lost";
+      tipPose.resumeLive = false;
+    } else if (posed > 0) {
+      tipPose.tracking = "live";
     }
     hands.contacting = triggered && benchLoop.phase() === "run";
     hands.pressureOverride = inputs.length ? 0.18 + squeeze * 0.62 : null;

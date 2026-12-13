@@ -4,7 +4,8 @@ import { SCENARIOS } from "@/lib/solder/scenarios";
 import type { Metric, PadDef, Sample } from "@/lib/solder/types";
 import { hapticBus } from "./haptic-out";
 import { Microscope } from "./microscope";
-import { hands, hapticMem, RECORD_KEY, session, useBench, type Records } from "./session";
+import { hands, hapticMem, contactMem, RECORD_KEY, session, useBench, type Records } from "./session";
+import type { ContactResult } from "@/lib/solder/contact";
 import { toggleHeadset } from "./xr-link";
 
 function pressureWord(value: number): string {
@@ -42,6 +43,7 @@ export function Bench() {
   const preheat = useBench((s) => s.preheat);
   const ir = useBench((s) => s.ir);
   const result = useBench((s) => s.result);
+  const contact = useBench((s) => s.contact);
   const records = useBench((s) => s.records);
   const scenario = SCENARIOS.find((item) => item.id === scenarioId) ?? SCENARIOS[0];
   const active = scenario.pads.find((p) => p.id === snap.activeId) ?? scenario.pads[0];
@@ -103,6 +105,7 @@ export function Bench() {
         phase: useBench.getState().phase,
         snap: useBench.getState().snap,
         coach: useBench.getState().coach.text,
+        geometry: contactMem.latest,
       }),
     };
     return () => {
@@ -200,6 +203,7 @@ export function Bench() {
           >
             {coach.text}
           </p>
+          <p className="font-mono text-xs leading-relaxed text-faint">{geometryLine(contact)}</p>
           <div className="flex flex-wrap gap-2">
             <HoldButton
               label="Feed solder"
@@ -599,6 +603,14 @@ function MetricRow({ metric }: { metric: Metric }) {
   );
 }
 
+function geometryLine(contact: ContactResult | null): string {
+  if (!contact) return "Geometry idle. The button still heats the pad.";
+  const where = contact.surface === "pad" && contact.padId ? `copper ${contact.padId}` : contact.surface;
+  const sep = contact.separation === null ? "—" : contact.separation.toFixed(3);
+  const legacy = contact.legacyPadId ? `ellipse ${contact.legacyPadId}` : "ellipse miss";
+  return `Geometry ${contact.status} · ${where} · sep ${sep} · ${legacy}. Button still heats. Not force.`;
+}
+
 function decimate(samples: Sample[]): Sample[] {
   if (samples.length <= 120) return samples;
   const step = Math.ceil(samples.length / 120);
@@ -650,6 +662,7 @@ declare global {
         phase: string;
         snap: ReturnType<typeof useBench.getState>["snap"];
         coach: string;
+        geometry: ContactResult | null;
       };
     };
   }

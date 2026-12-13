@@ -1,8 +1,10 @@
 import * as THREE from "three";
+import { boardToWorld, SCENE_SCALE } from "@/lib/solder/coords";
+import { packageBody, PAD_CENTER_Y, PAD_THICKNESS } from "@/lib/solder/geometry";
 import type { PadDef, Scenario, World } from "@/lib/solder/types";
 import { LIQUIDUS } from "@/lib/solder/types";
 
-const S = 0.01;
+const S = SCENE_SCALE;
 
 export type ScopeFrame = {
   scenario: Scenario;
@@ -56,7 +58,8 @@ function heat(t: number, out: THREE.Color): THREE.Color {
 }
 
 function board(x: number, y: number, h = 0): THREE.Vector3 {
-  return new THREE.Vector3((x - 500) * S, h, (y - 320) * S);
+  const point = boardToWorld(x, y, h);
+  return new THREE.Vector3(point.x, point.y, point.z);
 }
 
 function makeLabel(text: string): THREE.Sprite {
@@ -232,14 +235,15 @@ const tipBase = new THREE.Color("#c5ccd4");
 
     if (scenario.pkg) {
       const p = scenario.pkg;
-      const tall = scenario.id === "bga";
-      const hgt = tall ? 0.2 : 0.18;
-      const body = new THREE.Mesh(
-        new THREE.BoxGeometry(p.w * S, hgt, p.h * S),
-        new THREE.MeshStandardMaterial({ color: "#1c2128", roughness: 0.55, metalness: 0.22 }),
-      );
-      body.position.copy(board(p.x + p.w / 2, p.y + p.h / 2, tall ? 0.28 : hgt / 2 + 0.02));
-      root.add(body);
+      const body = packageBody(scenario);
+      if (body) {
+        const mesh = new THREE.Mesh(
+          new THREE.BoxGeometry(p.w * S, body.height, p.h * S),
+          new THREE.MeshStandardMaterial({ color: "#1c2128", roughness: 0.55, metalness: 0.22 }),
+        );
+        mesh.position.copy(board(p.x + p.w / 2, p.y + p.h / 2, body.centerY));
+        root.add(mesh);
+      }
       if (p.label) {
         const tag = makeLabel(p.label);
         tag.position.copy(board(p.x + p.w / 2, p.y + p.h / 2, 0.14));
@@ -251,11 +255,11 @@ const tipBase = new THREE.Color("#c5ccd4");
     for (const def of scenario.pads) {
       const geo =
         def.shape === "round"
-          ? new THREE.CylinderGeometry((def.w * S) / 2, (def.w * S) / 2, 0.045, 24)
-          : new THREE.BoxGeometry(def.w * S, 0.045, def.h * S);
+          ? new THREE.CylinderGeometry((def.w * S) / 2, (def.w * S) / 2, PAD_THICKNESS, 24)
+          : new THREE.BoxGeometry(def.w * S, PAD_THICKNESS, def.h * S);
       const copperMat = new THREE.MeshStandardMaterial({ color: copperColor, metalness: 0.72, roughness: 0.32 });
       const copper = new THREE.Mesh(geo, copperMat);
-      copper.position.copy(board(def.x + def.w / 2, def.y + def.h / 2, 0.028));
+      copper.position.copy(board(def.x + def.w / 2, def.y + def.h / 2, PAD_CENTER_Y));
       root.add(copper);
 
       const solderMat = new THREE.MeshStandardMaterial({ color: solderSolid, metalness: 0.8, roughness: 0.42 });
@@ -388,7 +392,7 @@ const tipBase = new THREE.Color("#c5ccd4");
       const rt = byId.get(view.def.id);
       if (!rt) continue;
       const lift = rt.lift;
-      view.copper.position.y = 0.028 + lift * 0.09;
+      view.copper.position.y = PAD_CENTER_Y + lift * 0.09;
       view.copper.rotation.z = -lift * 0.45;
       view.copper.rotation.x = lift * 0.2;
       const warm = Math.max(0, Math.min(1, (rt.temp - 40) / 300));

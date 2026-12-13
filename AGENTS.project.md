@@ -71,6 +71,17 @@ Before developing a real 3D contact system:
 4. Ship the first 0805 contact slice behind controlled migration, with existing scenarios and scoring preserved until explicitly revised.
 5. Obtain green CI plus mobile browser verification. Quest 3D scene work and real-world calibration remain separate follow-on gates.
 
+## Phase A contact observation
+
+`src/lib/solder/coords.ts`, `geometry.ts`, and `contact.ts` are the Phase A slice. Phase B is not authorized.
+
+- The resolver takes a world-space point tip and returns `ContactResult`. It does not read the iron mesh or the contact button.
+- `stepWorld` still consumes `ToolInput`. Geometric touch does not heat, wet, or score.
+- `hitPad` and its 14 px ellipse are unchanged. `padId` is the copper footprint. `legacyPadId` is the ellipse, for report only.
+- Thresholds are 0.01 touch and 0.03 release, in display units, not millimeters.
+- `lost` clears contact and feed before the next `stepWorld`. The touchscreen resumes on the following step. A missing headset pose stays lost until a pose returns.
+- The live aim, when no measured tip exists, is held at hover height 0.11. That reports approach. It is not a collision.
+
 ## Agent handoff and change control
 
 - Work on a dedicated branch/PR; keep architectural changes reviewable and scoped. Do not merge to `main` or deploy without explicit authorization.
