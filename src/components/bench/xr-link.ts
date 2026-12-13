@@ -1,4 +1,5 @@
 import { hands, benchLoop } from "./session";
+import { scopePick } from "./scope3d";
 
 type XRSystemMin = {
   isSessionSupported(mode: string): Promise<boolean>;
@@ -74,11 +75,13 @@ function aimFromRay(pos: DOMPointReadOnly, dir: [number, number, number]): boole
   const x = pos.x + dir[0] * t;
   const y = pos.y + dir[1] * t;
   if (x < QUAD.x0 || x > QUAD.x1 || y < QUAD.y0 || y > QUAD.y1) return false;
-  const frame = benchLoop.frame;
   const u = (x - QUAD.x0) / (QUAD.x1 - QUAD.x0);
   const v = (y - QUAD.y0) / (QUAD.y1 - QUAD.y0);
-  hands.x = frame.x + u * frame.w;
-  hands.y = frame.y + (1 - v) * frame.h;
+  const hit = scopePick(u, v);
+  const frame = benchLoop.frame;
+  if (!hit || hit.x < frame.x || hit.x > frame.x + frame.w || hit.y < frame.y || hit.y > frame.y + frame.h) return false;
+  hands.x = hit.x;
+  hands.y = hit.y;
   hands.inside = true;
   return true;
 }

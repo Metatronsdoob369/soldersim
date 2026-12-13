@@ -1,7 +1,8 @@
 import { i as __toESM } from "../_runtime.mjs";
 import { K as require_react, b as require_jsx_runtime } from "../_libs/@tanstack/react-router+[...].mjs";
 import { t as create } from "../_libs/zustand.mjs";
-//#region node_modules/.nitro/vite/services/ssr/assets/routes-DyuMc-f7.js
+import { C as Scene, D as SpriteMaterial, E as Sprite, O as Vector2, S as SRGBColorSpace, T as SpotLight, _ as PerspectiveCamera, a as CanvasTexture, b as PointLight, c as CylinderGeometry, d as HemisphereLight, f as Line, g as MeshStandardMaterial, h as MeshBasicMaterial, i as BufferGeometry, k as Vector3, l as DirectionalLight, m as Mesh, n as BoxGeometry, o as CircleGeometry, p as LineBasicMaterial, r as BufferAttribute, s as Color, t as WebGLRenderer, u as Group, v as Plane, w as SphereGeometry, x as Raycaster, y as PlaneGeometry } from "../_libs/three.mjs";
+//#region node_modules/.nitro/vite/services/ssr/assets/routes-DWXrGq8c.js
 var import_react = /* @__PURE__ */ __toESM(require_react());
 var import_jsx_runtime = require_jsx_runtime();
 var CONV = .55;
@@ -1160,6 +1161,540 @@ function stepFrame(dt, flux) {
 		if (session.traces.length > 1600) session.traces.shift();
 	}
 }
+var S = .01;
+var heatStops = [
+	[25, new Color("#142033")],
+	[90, new Color("#1d4e62")],
+	[160, new Color("#8a3030")],
+	[215, new Color("#d06830")],
+	[280, new Color("#f0c078")],
+	[400, new Color("#fff6e4")]
+];
+var tmp = new Color();
+var ndc = new Vector2();
+var hitPoint = new Vector3();
+var raycaster = new Raycaster();
+var boardPlane = new Plane(new Vector3(0, 1, 0), 0);
+function heat(t, out) {
+	let i = 0;
+	while (i < heatStops.length - 2 && t > heatStops[i + 1][0]) i++;
+	const [t0, c0] = heatStops[i];
+	const [t1, c1] = heatStops[i + 1];
+	const u = Math.max(0, Math.min(1, (t - t0) / Math.max(1, t1 - t0)));
+	return out.copy(c0).lerp(c1, u);
+}
+function board(x, y, h = 0) {
+	return new Vector3((x - 500) * S, h, (y - 320) * S);
+}
+function makeLabel(text) {
+	const canvas = document.createElement("canvas");
+	canvas.width = 256;
+	canvas.height = 64;
+	const ctx = canvas.getContext("2d");
+	if (!ctx) return new Sprite();
+	ctx.clearRect(0, 0, 256, 64);
+	ctx.fillStyle = "#eceae4";
+	ctx.font = "500 28px IBM Plex Sans, sans-serif";
+	ctx.textAlign = "center";
+	ctx.textBaseline = "middle";
+	ctx.fillText(text, 128, 32);
+	const map = new CanvasTexture(canvas);
+	map.colorSpace = SRGBColorSpace;
+	const sprite = new Sprite(new SpriteMaterial({
+		map,
+		transparent: true,
+		depthWrite: false
+	}));
+	sprite.scale.set(.9, .22, 1);
+	return sprite;
+}
+var activePick = null;
+/** Quad UV with v = 0 at the bottom of the visible image. */
+function scopePick(u, v) {
+	if (!activePick) return null;
+	return activePick(u * 2 - 1, v * 2 - 1);
+}
+function createScope(canvas) {
+	const renderer = new WebGLRenderer({
+		canvas,
+		antialias: true,
+		alpha: false,
+		preserveDrawingBuffer: true
+	});
+	renderer.setClearColor(460808, 1);
+	renderer.outputColorSpace = SRGBColorSpace;
+	renderer.toneMapping = 2;
+	renderer.toneMappingExposure = 1.35;
+	const scene = new Scene();
+	scene.background = new Color("#070808");
+	const camera = new PerspectiveCamera(28, 1, .05, 40);
+	const root = new Group();
+	scene.add(root);
+	const hemi = new HemisphereLight(16052714, 1722936, 1.6);
+	const key = new DirectionalLight(16250094, 3.2);
+	key.position.set(2.2, 6, 3.4);
+	new DirectionalLight(12964058, 1.4).position.set(-3, 2.5, -2);
+	const spot = new SpotLight(16774890, 80, 18, .5, .4, 1);
+	const ground = new Mesh(new PlaneGeometry(48, 48), new MeshStandardMaterial({
+		color: "#21745c",
+		emissive: "#0e3a2c",
+		emissiveIntensity: .7,
+		roughness: .9,
+		metalness: .02
+	}));
+	ground.rotation.x = -Math.PI / 2;
+	ground.position.y = -.082;
+	scene.add(ground);
+	const iron = new Group();
+	const shaftMat = new MeshStandardMaterial({
+		color: "#8e979f",
+		metalness: .82,
+		roughness: .28
+	});
+	const shaft = new Mesh(new CylinderGeometry(.07, .09, 2.2, 16), shaftMat);
+	shaft.position.y = 1.1;
+	const tipMat = new MeshStandardMaterial({
+		color: "#c5ccd4",
+		metalness: .7,
+		roughness: .35,
+		emissive: "#000000"
+	});
+	const tip = new Mesh(new BoxGeometry(.28, .18, .1), tipMat);
+	tip.position.y = .08;
+	const faceMat = new MeshStandardMaterial({
+		color: "#d5dbe2",
+		metalness: .55,
+		roughness: .4,
+		emissive: "#000000"
+	});
+	const face = new Mesh(new BoxGeometry(.34, .035, .14), faceMat);
+	face.position.y = .012;
+	const tipLight = new PointLight(16760986, 0, 1.4);
+	tipLight.position.set(0, .08, 0);
+	iron.add(shaft, tip, face, tipLight);
+	scene.add(iron);
+	const fumeMat = new SpriteMaterial({
+		map: fumeTexture(),
+		transparent: true,
+		depthWrite: false,
+		color: "#e6e1d4"
+	});
+	const fumes = [
+		0,
+		1,
+		2,
+		3
+	].map(() => {
+		const sprite = new Sprite(fumeMat.clone());
+		sprite.visible = false;
+		scene.add(sprite);
+		return sprite;
+	});
+	let pads = [];
+	let bridges = [];
+	let wires = [];
+	let builtId = "";
+	let yaw = 0;
+	let pitch = 0;
+	let zoom = 1;
+	const copperColor = new Color("#d9c7a2");
+	const warmTint = new Color("#f0b48a");
+	const solderSolid = new Color("#8d939a");
+	const solderLiquid = new Color("#f2f0ea");
+	const tipHot = new Color("#ffd7b0");
+	const tipBase = new Color("#c5ccd4");
+	function clearRoot() {
+		for (const child of [...root.children]) {
+			root.remove(child);
+			child.traverse((obj) => {
+				const mesh = obj;
+				mesh.geometry?.dispose();
+				const mat = mesh.material;
+				if (Array.isArray(mat)) mat.forEach((m) => disposeMat(m));
+				else if (mat) disposeMat(mat);
+			});
+		}
+		pads = [];
+		bridges = [];
+		wires = [];
+	}
+	function build(scenario) {
+		clearRoot();
+		builtId = scenario.id;
+		const frame = scenario.frame;
+		const cx = frame.x + frame.w / 2;
+		const cy = frame.y + frame.h / 2;
+		const deck = new Mesh(new BoxGeometry(frame.w * S, .08, frame.h * S), new MeshStandardMaterial({
+			color: scenario.pour === "light" ? "#2f8f72" : "#257a62",
+			emissive: "#114233",
+			emissiveIntensity: .55,
+			roughness: .78,
+			metalness: .06
+		}));
+		deck.position.copy(board(cx, cy, -.04));
+		root.add(deck);
+		if (scenario.pour === "island") {
+			const island = new Mesh(new BoxGeometry((frame.w - 200) * S, .012, (frame.h - 130) * S), new MeshStandardMaterial({
+				color: "#184838",
+				roughness: .8,
+				metalness: .08
+			}));
+			island.position.copy(board(frame.x + 80 + (frame.w - 200) / 2, frame.y + 70 + (frame.h - 130) / 2, .006));
+			root.add(island);
+		}
+		for (const via of scenario.vias) {
+			const hole = new Mesh(new CylinderGeometry(.035, .035, .02, 10), new MeshStandardMaterial({
+				color: "#1a120c",
+				metalness: .4,
+				roughness: .5
+			}));
+			hole.position.copy(board(via.x, via.y, .012));
+			root.add(hole);
+		}
+		if (scenario.pkg) {
+			const p = scenario.pkg;
+			const tall = scenario.id === "bga";
+			const hgt = tall ? .2 : .18;
+			const body = new Mesh(new BoxGeometry(p.w * S, hgt, p.h * S), new MeshStandardMaterial({
+				color: "#1c2128",
+				roughness: .55,
+				metalness: .22
+			}));
+			body.position.copy(board(p.x + p.w / 2, p.y + p.h / 2, tall ? .28 : hgt / 2 + .02));
+			root.add(body);
+			if (p.label) {
+				const tag = makeLabel(p.label);
+				tag.position.copy(board(p.x + p.w / 2, p.y + p.h / 2, .14));
+				root.add(tag);
+			}
+		}
+		const seen = /* @__PURE__ */ new Set();
+		for (const def of scenario.pads) {
+			const geo = def.shape === "round" ? new CylinderGeometry(def.w * S / 2, def.w * S / 2, .045, 24) : new BoxGeometry(def.w * S, .045, def.h * S);
+			const copperMat = new MeshStandardMaterial({
+				color: copperColor,
+				metalness: .72,
+				roughness: .32
+			});
+			const copper = new Mesh(geo, copperMat);
+			copper.position.copy(board(def.x + def.w / 2, def.y + def.h / 2, .028));
+			root.add(copper);
+			const solderMat = new MeshStandardMaterial({
+				color: solderSolid,
+				metalness: .8,
+				roughness: .42
+			});
+			const solder = new Mesh(new SphereGeometry(1, 18, 12), solderMat);
+			solder.visible = false;
+			root.add(solder);
+			const fluxMat = new MeshStandardMaterial({
+				color: "#c49440",
+				transparent: true,
+				opacity: .28,
+				roughness: .4,
+				metalness: .05
+			});
+			const flux = new Mesh(new CircleGeometry(1, 20), fluxMat);
+			flux.rotation.x = -Math.PI / 2;
+			flux.visible = false;
+			root.add(flux);
+			const scorchMat = new MeshBasicMaterial({
+				color: "#5c2a18",
+				transparent: true,
+				opacity: 0,
+				depthWrite: false
+			});
+			const scorch = new Mesh(new CircleGeometry(1, 18), scorchMat);
+			scorch.rotation.x = -Math.PI / 2;
+			root.add(scorch);
+			if (def.target && scenario.id !== "smd") {
+				const name = makeLabel(def.name);
+				name.position.copy(board(def.x + def.w / 2, def.y - 16, .16));
+				root.add(name);
+			}
+			pads.push({
+				def,
+				copper,
+				solder,
+				flux,
+				scorch,
+				copperMat,
+				solderMat,
+				fluxMat,
+				scorchMat
+			});
+			for (const nid of def.neighbors) {
+				const key = [def.id, nid].sort().join("|");
+				if (seen.has(key)) continue;
+				seen.add(key);
+				const mat = new MeshStandardMaterial({
+					color: solderLiquid,
+					metalness: .75,
+					roughness: .3
+				});
+				const mesh = new Mesh(new CylinderGeometry(.03, .03, 1, 8), mat);
+				mesh.geometry.rotateX(Math.PI / 2);
+				mesh.visible = false;
+				root.add(mesh);
+				bridges.push({
+					a: def.id,
+					b: nid,
+					mesh,
+					mat
+				});
+			}
+		}
+		for (const wire of scenario.wires) {
+			const geo = new BufferGeometry();
+			const attr = new BufferAttribute(/* @__PURE__ */ new Float32Array(24), 3);
+			geo.setAttribute("position", attr);
+			const line = new Line(geo, new LineBasicMaterial({ color: "#c5ccd4" }));
+			line.frustumCulled = false;
+			root.add(line);
+			wires.push({
+				padId: wire.padId,
+				line,
+				attr
+			});
+		}
+		for (const silk of scenario.silk) {
+			const tag = makeLabel(silk.text);
+			tag.position.copy(board(silk.x, silk.y, .04));
+			tag.scale.set(1.1, .26, 1);
+			root.add(tag);
+		}
+		const bar = scenario.barUm / scenario.umPerPx * S;
+		const barMesh = new Mesh(new BoxGeometry(Math.max(.04, bar), .008, .012), new MeshStandardMaterial({
+			color: "#e6e1d4",
+			roughness: .5,
+			metalness: .1
+		}));
+		barMesh.position.copy(board(frame.x + 28, frame.y + frame.h - 28, .02));
+		barMesh.position.x += bar / 2;
+		root.add(barMesh);
+		const scaleTag = makeLabel(scenario.barUm >= 1e3 ? `${scenario.barUm / 1e3} mm` : `${scenario.barUm} µm`);
+		scaleTag.position.copy(barMesh.position);
+		scaleTag.position.y += .12;
+		root.add(scaleTag);
+	}
+	function placeCamera(scenario, inspecting) {
+		const frame = scenario.frame;
+		const target = board(frame.x + frame.w / 2, frame.y + frame.h / 2, 0);
+		const aspect = camera.aspect || 1;
+		const vFov = camera.fov * Math.PI / 180;
+		const hFov = 2 * Math.atan(Math.tan(vFov / 2) * aspect);
+		const dist = Math.max(frame.h * S / 2 / Math.tan(vFov / 2), frame.w * S / 2 / Math.tan(hFov / 2)) * .86 * zoom;
+		const elev = Math.max(.42, Math.min(1.2, .72 + (inspecting ? pitch : 0)));
+		const az = inspecting ? yaw : .22;
+		camera.position.set(target.x + Math.sin(az) * Math.cos(elev) * dist, target.y + Math.sin(elev) * dist, target.z + Math.cos(az) * Math.cos(elev) * dist);
+		camera.lookAt(target);
+		spot.position.set(target.x + .2, target.y + 3.2, target.z + .4);
+		spot.target.position.copy(target);
+	}
+	function pickNdc(ndcX, ndcY) {
+		ndc.set(ndcX, ndcY);
+		raycaster.setFromCamera(ndc, camera);
+		const hit = raycaster.ray.intersectPlane(boardPlane, hitPoint);
+		if (!hit) return null;
+		return {
+			x: hit.x / S + 500,
+			y: hit.z / S + 320
+		};
+	}
+	activePick = pickNdc;
+	function render(frame) {
+		const rect = canvas.getBoundingClientRect();
+		if (rect.width < 2 || rect.height < 2) return;
+		const dpr = Math.min(2, window.devicePixelRatio || 1);
+		const w = Math.floor(rect.width * dpr);
+		const h = Math.floor(rect.height * dpr);
+		if (canvas.width !== w || canvas.height !== h) {
+			renderer.setPixelRatio(dpr);
+			renderer.setSize(rect.width, rect.height, false);
+			camera.aspect = rect.width / Math.max(1, rect.height);
+			camera.updateProjectionMatrix();
+		}
+		if (builtId !== frame.scenario.id) {
+			yaw = 0;
+			pitch = 0;
+			zoom = 1;
+			build(frame.scenario);
+		}
+		placeCamera(frame.scenario, frame.inspecting);
+		const { world, scenario } = frame;
+		const byId = new Map(world.pads.map((p) => [p.id, p]));
+		for (const view of pads) {
+			const rt = byId.get(view.def.id);
+			if (!rt) continue;
+			const lift = rt.lift;
+			view.copper.position.y = .028 + lift * .09;
+			view.copper.rotation.z = -lift * .45;
+			view.copper.rotation.x = lift * .2;
+			const warm = Math.max(0, Math.min(1, (rt.temp - 40) / 300));
+			if (frame.ir) {
+				heat(rt.temp, tmp);
+				view.copperMat.color.copy(tmp);
+				view.copperMat.emissive.copy(tmp);
+				view.copperMat.emissiveIntensity = .85;
+				view.copperMat.metalness = .05;
+			} else {
+				view.copperMat.color.copy(copperColor).lerp(warmTint, warm * .55);
+				view.copperMat.emissive.set("#3a140c");
+				view.copperMat.emissiveIntensity = warm * .22;
+				view.copperMat.metalness = .72;
+			}
+			const vol = Math.min(1.6, rt.solderMg / Math.max(.05, view.def.idealMg));
+			const liquid = rt.temp >= 217;
+			view.solder.visible = rt.solderMg > .02;
+			const spread = (.45 + rt.wetting * .7) * Math.max(view.def.w, view.def.h) * S * .42 * Math.max(.35, vol);
+			const tall = (liquid ? .55 - rt.wetting * .22 : .32) * Math.max(.35, vol);
+			view.solder.scale.set(spread, tall, spread * (view.def.shape === "round" ? 1 : .82));
+			view.solder.position.set(view.copper.position.x, .02 + tall * .55, view.copper.position.z);
+			if (frame.ir) {
+				heat(rt.temp, view.solderMat.color);
+				view.solderMat.emissive.copy(view.solderMat.color);
+				view.solderMat.emissiveIntensity = .9;
+			} else {
+				view.solderMat.color.copy(liquid || rt.wetting > .55 ? solderLiquid : solderSolid);
+				view.solderMat.emissive.set(liquid ? "#5a3a28" : "#000000");
+				view.solderMat.emissiveIntensity = liquid ? .35 : 0;
+				view.solderMat.roughness = liquid ? .16 : .48;
+				view.solderMat.metalness = liquid ? .92 : .62;
+			}
+			view.flux.visible = rt.flux > .05 && !frame.ir;
+			view.flux.position.set(view.copper.position.x, .02, view.copper.position.z);
+			view.flux.scale.set(view.def.w * S * .62, view.def.h * S * .62, 1);
+			view.fluxMat.opacity = .08 + rt.flux * .28;
+			view.scorch.position.set(view.copper.position.x, .015, view.copper.position.z);
+			view.scorch.scale.set(Math.max(view.def.w, view.def.h) * S * .9, Math.max(view.def.w, view.def.h) * S * .9, 1);
+			view.scorchMat.opacity = frame.ir ? 0 : Math.min(.75, rt.burned);
+		}
+		for (const bridge of bridges) {
+			const left = byId.get(bridge.a);
+			const right = byId.get(bridge.b);
+			const show = Boolean((left?.bridged || right?.bridged) && (left?.solderMg || 0) + (right?.solderMg || 0) > .05);
+			bridge.mesh.visible = show;
+			if (!show) continue;
+			const da = scenario.pads.find((p) => p.id === bridge.a);
+			const db = scenario.pads.find((p) => p.id === bridge.b);
+			if (!da || !db) continue;
+			const pa = board(da.x + da.w / 2, da.y + da.h / 2, .04);
+			const pb = board(db.x + db.w / 2, db.y + db.h / 2, .04);
+			bridge.mesh.position.copy(pa).lerp(pb, .5);
+			bridge.mesh.scale.set(1, 1, Math.max(.05, pa.distanceTo(pb)));
+			bridge.mesh.lookAt(pb);
+			const hot = Math.max(left?.temp ?? 25, right?.temp ?? 25);
+			if (frame.ir) heat(hot, bridge.mat.color);
+			else bridge.mat.color.copy(hot >= 217 ? solderLiquid : solderSolid);
+		}
+		for (const wire of wires) {
+			const spec = scenario.wires.find((w) => w.padId === wire.padId);
+			const def = scenario.pads.find((p) => p.id === wire.padId);
+			const rt = byId.get(wire.padId);
+			if (!spec || !def || !rt) continue;
+			const endY = rt.wireCaptured ? .03 : .07;
+			const x0 = spec.x1;
+			const y0 = spec.y1;
+			const x1 = def.x + def.w / 2;
+			const y1 = def.y + def.h / 2;
+			for (let i = 0; i < 8; i++) {
+				const t = i / 7;
+				const sag = Math.sin(t * Math.PI) * .04;
+				const x = x0 + (x1 - x0) * t;
+				const y = y0 + (y1 - y0) * t;
+				wire.attr.setXYZ(i, (x - 500) * S, endY + (1 - t) * .05 - sag, (y - 320) * S);
+			}
+			wire.attr.needsUpdate = true;
+			wire.line.material.color.set(rt.wireCaptured ? "#f2f0ea" : "#c5ccd4");
+		}
+		const a = frame.angle * Math.PI / 180;
+		iron.position.copy(board(frame.x, frame.y, frame.contacting ? .02 - frame.pressure * .008 : .11));
+		iron.rotation.order = "YXZ";
+		iron.rotation.set(Math.PI / 2 - a, -.9, 0);
+		const tipHeat = Math.max(0, Math.min(1, (world.tipC - 180) / 220));
+		if (frame.ir) {
+			heat(world.tipC, tipMat.emissive);
+			tipMat.emissiveIntensity = .9;
+			faceMat.emissive.copy(tipMat.emissive);
+			faceMat.emissiveIntensity = .9;
+		} else {
+			tipMat.color.copy(tipBase).lerp(tipHot, tipHeat);
+			tipMat.emissive.set("#ffb080");
+			tipMat.emissiveIntensity = tipHeat * .45;
+			faceMat.emissive.set("#fff1d4");
+			faceMat.emissiveIntensity = tipHeat * (frame.contacting ? .7 : .2);
+		}
+		tipLight.intensity = frame.contacting ? .25 + tipHeat * 1.1 : tipHeat * .15;
+		key.intensity = frame.ir ? .45 : 3.2;
+		spot.intensity = frame.ir ? 8 : 80;
+		hemi.intensity = frame.ir ? .25 : 1.6;
+		const smoking = world.fumes > .05 && frame.contacting && !frame.ir;
+		fumes.forEach((sprite, i) => {
+			sprite.visible = smoking;
+			if (!smoking) return;
+			const ph = (world.time * .35 + i * .23) % 1;
+			sprite.position.copy(iron.position);
+			sprite.position.y += .12 + ph * .45;
+			sprite.position.x += Math.sin(i * 2.1) * .06;
+			sprite.position.z += .05 + i * .02;
+			const s = .08 + ph * .16;
+			sprite.scale.set(s, s, 1);
+			sprite.material.opacity = (1 - ph) * world.fumes * .35;
+		});
+		renderer.render(scene, camera);
+	}
+	return {
+		render,
+		pickClient: (clientX, clientY, rect) => {
+			return pickNdc((clientX - rect.left) / rect.width * 2 - 1, -((clientY - rect.top) / rect.height * 2 - 1));
+		},
+		orbit: (dx, dy) => {
+			yaw += dx * .005;
+			pitch += dy * .004;
+		},
+		zoomBy: (deltaY) => {
+			zoom = Math.max(.55, Math.min(1.85, zoom * (deltaY > 0 ? 1.06 : .94)));
+		},
+		resetView: () => {
+			yaw = 0;
+			pitch = 0;
+			zoom = 1;
+		},
+		dispose: () => {
+			if (activePick === pickNdc) activePick = null;
+			clearRoot();
+			shaft.geometry.dispose();
+			tip.geometry.dispose();
+			face.geometry.dispose();
+			shaftMat.dispose();
+			tipMat.dispose();
+			faceMat.dispose();
+			fumeMat.map?.dispose();
+			fumeMat.dispose();
+			for (const sprite of fumes) sprite.material.dispose();
+			renderer.dispose();
+		}
+	};
+}
+function disposeMat(mat) {
+	mat.map?.dispose();
+	mat.dispose();
+}
+function fumeTexture() {
+	const canvas = document.createElement("canvas");
+	canvas.width = 64;
+	canvas.height = 64;
+	const ctx = canvas.getContext("2d");
+	if (!ctx) return new CanvasTexture(canvas);
+	const g = ctx.createRadialGradient(32, 32, 4, 32, 32, 30);
+	g.addColorStop(0, "rgba(236,234,228,0.7)");
+	g.addColorStop(1, "rgba(236,234,228,0)");
+	ctx.fillStyle = g;
+	ctx.fillRect(0, 0, 64, 64);
+	const tex = new CanvasTexture(canvas);
+	tex.colorSpace = SRGBColorSpace;
+	return tex;
+}
 function xrSystem() {
 	return navigator.xr ?? null;
 }
@@ -1195,11 +1730,11 @@ function aimFromRay(pos, dir) {
 	const x = pos.x + dir[0] * t;
 	const y = pos.y + dir[1] * t;
 	if (x < QUAD.x0 || x > QUAD.x1 || y < QUAD.y0 || y > QUAD.y1) return false;
+	const hit = scopePick((x - QUAD.x0) / (QUAD.x1 - QUAD.x0), (y - QUAD.y0) / (QUAD.y1 - QUAD.y0));
 	const frame = benchLoop.frame;
-	const u = (x - QUAD.x0) / (QUAD.x1 - QUAD.x0);
-	const v = (y - QUAD.y0) / (QUAD.y1 - QUAD.y0);
-	hands.x = frame.x + u * frame.w;
-	hands.y = frame.y + (1 - v) * frame.h;
+	if (!hit || hit.x < frame.x || hit.x > frame.x + frame.w || hit.y < frame.y || hit.y > frame.y + frame.h) return false;
+	hands.x = hit.x;
+	hands.y = hit.y;
 	hands.inside = true;
 	return true;
 }
@@ -1505,414 +2040,19 @@ function silenceHaptics() {
 	hapticBus.sink = "idle";
 }
 var STEP = 1 / 60;
-function camera(viewW, viewH, frame) {
-	const scale = Math.min(viewW / frame.w, viewH / frame.h);
-	return {
-		scale,
-		ox: (viewW - frame.w * scale) / 2 - frame.x * scale,
-		oy: (viewH - frame.h * scale) / 2 - frame.y * scale
-	};
-}
-function hex(color) {
-	const n = color.replace("#", "");
-	return [
-		parseInt(n.slice(0, 2), 16),
-		parseInt(n.slice(2, 4), 16),
-		parseInt(n.slice(4, 6), 16)
-	];
-}
-function mix(a, b, t) {
-	const u = Math.max(0, Math.min(1, t));
-	const pa = hex(a);
-	const pb = hex(b);
-	const c = pa.map((v, i) => Math.round(v + (pb[i] - v) * u));
-	return `rgb(${c[0]}, ${c[1]}, ${c[2]})`;
-}
-function tempRgb(t) {
-	const stops = [
-		[25, "#142033"],
-		[90, "#1d4e62"],
-		[160, "#8a3030"],
-		[215, "#d06830"],
-		[280, "#f0c078"],
-		[400, "#fff6e4"]
-	];
-	let i = 0;
-	while (i < stops.length - 2 && t > stops[i + 1][0]) i++;
-	const [t0, c0] = stops[i];
-	const [t1, c1] = stops[i + 1];
-	return mix(c0, c1, (t - t0) / Math.max(1, t1 - t0));
-}
-function roundRect(ctx, x, y, w, h, r) {
-	const radius = Math.min(r, w / 2, h / 2);
-	ctx.beginPath();
-	ctx.moveTo(x + radius, y);
-	ctx.arcTo(x + w, y, x + w, y + h, radius);
-	ctx.arcTo(x + w, y + h, x, y + h, radius);
-	ctx.arcTo(x, y + h, x, y, radius);
-	ctx.arcTo(x, y, x + w, y, radius);
-	ctx.closePath();
-}
-function drawPadShape(ctx, def) {
-	if (def.shape === "round") {
-		ctx.beginPath();
-		ctx.ellipse(def.x + def.w / 2, def.y + def.h / 2, def.w / 2, def.h / 2, 0, 0, Math.PI * 2);
-	} else roundRect(ctx, def.x, def.y, def.w, def.h, 4);
-}
-function drawBrackets(ctx, def, strong) {
-	const m = 8;
-	const len = 12;
-	const x = def.x - m;
-	const y = def.y - m;
-	const w = def.w + 16;
-	const h = def.h + 16;
-	ctx.strokeStyle = strong ? "#f4f1ea" : "rgba(236,234,228,0.45)";
-	ctx.lineWidth = 1.4;
-	const corners = [
-		[
-			x,
-			y,
-			1,
-			1
-		],
-		[
-			x + w,
-			y,
-			-1,
-			1
-		],
-		[
-			x,
-			y + h,
-			1,
-			-1
-		],
-		[
-			x + w,
-			y + h,
-			-1,
-			-1
-		]
-	];
-	for (const [cx, cy, sx, sy] of corners) {
-		ctx.beginPath();
-		ctx.moveTo(cx, cy + sy * len);
-		ctx.lineTo(cx, cy);
-		ctx.lineTo(cx + sx * len, cy);
-		ctx.stroke();
-	}
-}
-function drawBoard(ctx, scenario, world) {
-	const { frame } = scenario;
-	ctx.save();
-	ctx.beginPath();
-	ctx.rect(frame.x, frame.y, frame.w, frame.h);
-	ctx.clip();
-	ctx.fillStyle = scenario.pour === "light" ? "#12382c" : "#0f3328";
-	ctx.fillRect(frame.x, frame.y, frame.w, frame.h);
-	if (scenario.pour === "island") {
-		ctx.fillStyle = "#184838";
-		roundRect(ctx, frame.x + 80, frame.y + 70, frame.w - 200, frame.h - 130, 16);
-		ctx.fill();
-	}
-	if (scenario.pour !== "light") {
-		ctx.save();
-		ctx.strokeStyle = "rgba(176, 142, 88, 0.18)";
-		ctx.lineWidth = 1;
-		for (let i = -frame.h; i < frame.w + frame.h; i += 14) {
-			ctx.beginPath();
-			ctx.moveTo(frame.x + i, frame.y);
-			ctx.lineTo(frame.x + i - frame.h, frame.y + frame.h);
-			ctx.stroke();
-		}
-		ctx.restore();
-	}
-	ctx.strokeStyle = "#9a7848";
-	ctx.lineWidth = 10;
-	ctx.lineCap = "round";
-	for (const via of scenario.vias) {
-		const pad = scenario.pads.reduce((best, p) => {
-			const dx = p.x + p.w / 2 - via.x;
-			const dy = p.y + p.h / 2 - via.y;
-			const d = dx * dx + dy * dy;
-			return !best || d < best.d ? {
-				p,
-				d
-			} : best;
-		}, null);
-		if (!pad) continue;
-		ctx.beginPath();
-		ctx.moveTo(pad.p.x + pad.p.w / 2, pad.p.y + pad.p.h / 2);
-		ctx.lineTo(via.x, via.y);
-		ctx.stroke();
-	}
-	for (const via of scenario.vias) {
-		ctx.beginPath();
-		ctx.fillStyle = "#c4a36c";
-		ctx.arc(via.x, via.y, 11, 0, Math.PI * 2);
-		ctx.fill();
-		ctx.beginPath();
-		ctx.fillStyle = "#1a120c";
-		ctx.arc(via.x, via.y, 4.5, 0, Math.PI * 2);
-		ctx.fill();
-	}
-	if (scenario.pkg) {
-		const p = scenario.pkg;
-		ctx.fillStyle = "#14171a";
-		roundRect(ctx, p.x, p.y, p.w, p.h, 6);
-		ctx.fill();
-		ctx.strokeStyle = "rgba(236,234,228,0.18)";
-		ctx.lineWidth = 1;
-		ctx.stroke();
-		if (p.label) {
-			ctx.fillStyle = "#d9d4c8";
-			ctx.font = "500 15px IBM Plex Sans, sans-serif";
-			ctx.textAlign = "center";
-			ctx.textBaseline = "middle";
-			ctx.fillText(p.label, p.x + p.w / 2, p.y + p.h / 2);
-		}
-	}
-	for (const wire of scenario.wires) {
-		const def = scenario.pads.find((p) => p.id === wire.padId);
-		const rt = world.pads.find((p) => p.id === wire.padId);
-		if (!def || !rt) continue;
-		const x2 = def.x + (rt.wireCaptured ? def.w * .45 : -2);
-		const y2 = def.y + def.h / 2;
-		ctx.strokeStyle = rt.wireCaptured ? "#e0c39a" : "#c4894a";
-		ctx.lineWidth = rt.wireCaptured ? 2.4 : 1.7;
-		ctx.beginPath();
-		ctx.moveTo(wire.x1, wire.y1);
-		ctx.quadraticCurveTo((wire.x1 + x2) / 2, wire.y1 + 18, x2, y2);
-		ctx.stroke();
-		ctx.beginPath();
-		ctx.fillStyle = "#e6d2b0";
-		ctx.arc(wire.x1, wire.y1, 3.2, 0, Math.PI * 2);
-		ctx.fill();
-	}
-	for (const def of scenario.pads) drawOnePad(ctx, def, world.pads.find((p) => p.id === def.id), world.time);
-	ctx.fillStyle = "rgba(230, 225, 212, 0.78)";
-	ctx.font = "500 13px IBM Plex Sans, sans-serif";
-	ctx.textAlign = "left";
-	ctx.textBaseline = "alphabetic";
-	for (const mark of scenario.silk) ctx.fillText(mark.text, mark.x, mark.y);
-	if (scenario.id === "pitch") {
-		ctx.beginPath();
-		ctx.fillStyle = "#e6e1d4";
-		ctx.arc(318, 206, 4, 0, Math.PI * 2);
-		ctx.fill();
-	}
-	for (const def of scenario.pads) {
-		if (!def.target) continue;
-		const rt = world.pads.find((p) => p.id === def.id);
-		drawBrackets(ctx, def, !(def.wire ? rt.wireCaptured && rt.lift < .2 : rt.wetting > .55 && rt.solderMg >= def.volLo && !rt.bridged && rt.lift < .2));
-		if (scenario.id !== "smd") {
-			ctx.fillStyle = "rgba(236,234,228,0.8)";
-			ctx.font = "500 12px IBM Plex Sans, sans-serif";
-			ctx.textAlign = "center";
-			ctx.fillText(def.name, def.x + def.w / 2, def.y - 12);
-		}
-	}
-	if (world.fumes > .05 && hands.contacting) {
-		ctx.save();
-		ctx.globalAlpha = .18 * world.fumes;
-		ctx.strokeStyle = "#d9d4c8";
-		ctx.lineWidth = 1.2;
-		for (let i = 0; i < 3; i++) {
-			const y = hands.y - 18 - i * 10 - (world.time * 18 + i * 7) % 26;
-			ctx.beginPath();
-			ctx.moveTo(hands.x - 8, y);
-			ctx.quadraticCurveTo(hands.x + 6, y - 8, hands.x + 14, y - 16);
-			ctx.stroke();
-		}
-		ctx.restore();
-	}
-	drawIron(ctx, hands.x, hands.y, useBench.getState().angle, world.tipC, hands.contacting);
-	const bar = scenario.barUm / scenario.umPerPx;
-	const bx = frame.x + 18;
-	const by = frame.y + frame.h - 26;
-	ctx.fillStyle = "#e6e1d4";
-	ctx.fillRect(bx, by, bar, 2);
-	ctx.fillRect(bx, by - 4, 1.5, 6);
-	ctx.fillRect(bx + bar, by - 4, 1.5, 6);
-	ctx.font = "12px IBM Plex Mono, ui-monospace, monospace";
-	ctx.textAlign = "left";
-	ctx.textBaseline = "alphabetic";
-	const label = scenario.barUm >= 1e3 ? `${scenario.barUm / 1e3} mm` : `${scenario.barUm} µm`;
-	ctx.fillText(label, bx, by - 8);
-	ctx.restore();
-}
-function drawOnePad(ctx, def, rt, time) {
-	const cx = def.x + def.w / 2;
-	const cy = def.y + def.h / 2;
-	if (rt.burned > .04) {
-		const g = ctx.createRadialGradient(cx, cy, 4, cx, cy, Math.max(def.w, def.h));
-		g.addColorStop(0, `rgba(92, 42, 24, ${Math.min(.85, rt.burned)})`);
-		g.addColorStop(1, "rgba(92, 42, 24, 0)");
-		ctx.fillStyle = g;
-		ctx.fillRect(def.x - 20, def.y - 20, def.w + 40, def.h + 40);
-	}
-	ctx.save();
-	if (rt.lift > .12) {
-		ctx.fillStyle = "#140e0c";
-		drawPadShape(ctx, def);
-		ctx.fill();
-		ctx.translate(-rt.lift * 18, -rt.lift * 12);
-		ctx.rotate(-rt.lift * .35);
-	}
-	ctx.fillStyle = mix("#e3d3ae", "#f0b48a", Math.max(0, Math.min(1, (rt.temp - 40) / 280)));
-	drawPadShape(ctx, def);
-	ctx.fill();
-	ctx.strokeStyle = "rgba(90, 62, 32, 0.45)";
-	ctx.lineWidth = 1;
-	ctx.stroke();
-	if (rt.flux > .05) {
-		ctx.fillStyle = `rgba(196, 148, 64, ${.08 + rt.flux * .22})`;
-		ctx.beginPath();
-		ctx.ellipse(cx, cy, def.w * .72, def.h * .72, 0, 0, Math.PI * 2);
-		ctx.fill();
-		if (rt.temp > 145) for (let i = 0; i < 4; i++) {
-			const ph = (time * (.7 + i * .13) + i * .37) % 1;
-			const bx = cx + Math.sin(i * 2.2 + time) * def.w * .22;
-			const by = cy + def.h * .25 - ph * def.h * .7;
-			ctx.beginPath();
-			ctx.strokeStyle = `rgba(236, 220, 170, ${(1 - ph) * rt.flux * .7})`;
-			ctx.lineWidth = 1;
-			ctx.arc(bx, by, 1.5 + ph * 2.2, 0, Math.PI * 2);
-			ctx.stroke();
-		}
-	}
-	if (rt.solderMg > .02) {
-		const liquid = rt.temp >= 217;
-		const shiny = liquid || rt.wetting > .55;
-		const rad = 6 + Math.sqrt(rt.solderMg) * 18;
-		ctx.fillStyle = liquid ? "rgba(240, 236, 228, 0.96)" : shiny ? "#c5c8cc" : "#8d9196";
-		ctx.beginPath();
-		const rx = Math.min(def.w * .55, rad);
-		const ry = Math.min(def.h * .5, rad * .72);
-		ctx.ellipse(cx, cy, Math.max(5, rx), Math.max(4, ry), liquid ? 0 : .2, 0, Math.PI * 2);
-		ctx.fill();
-		if (shiny) {
-			ctx.fillStyle = "rgba(255,255,255,0.55)";
-			ctx.beginPath();
-			ctx.ellipse(cx - rx * .2, cy - ry * .28, Math.max(2, rx * .22), Math.max(1.5, ry * .16), -.5, 0, Math.PI * 2);
-			ctx.fill();
-		}
-		if (rt.bridged) {
-			ctx.strokeStyle = "rgba(220, 224, 228, 0.9)";
-			ctx.lineWidth = 3;
-			ctx.beginPath();
-			ctx.moveTo(cx, cy);
-			const nb = def.neighbors[0];
-			ctx.lineTo(cx + (nb ? 28 : 20), cy);
-			ctx.stroke();
-		}
-	}
-	ctx.restore();
-}
-function drawIron(ctx, x, y, angle, tipC, contacting) {
-	ctx.save();
-	ctx.translate(x, y);
-	ctx.rotate(-.35);
-	const heat = Math.max(0, Math.min(1, (tipC - 200) / 220));
-	const shaft = ctx.createLinearGradient(0, -10, 0, 10);
-	shaft.addColorStop(0, "#e4e7eb");
-	shaft.addColorStop(.45, "#9aa3ad");
-	shaft.addColorStop(1, "#5e676f");
-	ctx.fillStyle = shaft;
-	ctx.beginPath();
-	ctx.moveTo(16, -4);
-	ctx.lineTo(340, -9);
-	ctx.lineTo(340, 9);
-	ctx.lineTo(16, 5);
-	ctx.closePath();
-	ctx.fill();
-	ctx.fillStyle = mix("#4a342c", "#ffd7b0", heat);
-	ctx.beginPath();
-	ctx.moveTo(0, 0);
-	ctx.lineTo(20, -6);
-	ctx.lineTo(20, 6);
-	ctx.closePath();
-	ctx.fill();
-	const flat = 1 - Math.min(1, Math.abs(angle - 45) / 40);
-	ctx.fillStyle = mix("#2c2422", "#fff1d4", heat);
-	ctx.beginPath();
-	ctx.ellipse(1, 0, 5 + flat * 3, 7 + (1 - flat) * 3, 0, 0, Math.PI * 2);
-	ctx.fill();
-	if (contacting) {
-		ctx.strokeStyle = `rgba(255, 214, 170, ${.25 + heat * .45})`;
-		ctx.lineWidth = 2;
-		ctx.stroke();
-	}
-	ctx.restore();
-}
-function drawIr(ctx, scenario, world) {
-	const { frame } = scenario;
-	ctx.save();
-	ctx.beginPath();
-	ctx.rect(frame.x, frame.y, frame.w, frame.h);
-	ctx.clip();
-	ctx.fillStyle = "rgba(6, 10, 18, 0.78)";
-	ctx.fillRect(frame.x, frame.y, frame.w, frame.h);
-	ctx.fillStyle = tempRgb(world.planeC);
-	ctx.globalAlpha = .38;
-	ctx.fillRect(frame.x, frame.y, frame.w, frame.h);
-	ctx.globalAlpha = 1;
-	for (const def of scenario.pads) {
-		const rt = world.pads.find((p) => p.id === def.id);
-		const cx = def.x + def.w / 2;
-		const cy = def.y + def.h / 2;
-		const rad = Math.max(def.w, def.h) * 1.8;
-		const g = ctx.createRadialGradient(cx, cy, 4, cx, cy, rad);
-		g.addColorStop(0, tempRgb(rt.temp));
-		g.addColorStop(1, "rgba(0,0,0,0)");
-		ctx.fillStyle = g;
-		ctx.fillRect(cx - rad, cy - rad, rad * 2, rad * 2);
-		ctx.strokeStyle = "rgba(236,234,228,0.75)";
-		ctx.lineWidth = 1.2;
-		drawPadShape(ctx, def);
-		ctx.stroke();
-	}
-	ctx.fillStyle = "#f4f1ea";
-	ctx.font = "12px IBM Plex Mono, ui-monospace, monospace";
-	ctx.textAlign = "left";
-	ctx.fillText("IR  °C", frame.x + 16, frame.y + 22);
-	ctx.restore();
-	drawIron(ctx, hands.x, hands.y, useBench.getState().angle, world.tipC, hands.contacting);
-}
-function paint(canvas) {
-	const rect = canvas.getBoundingClientRect();
-	if (rect.width < 2 || rect.height < 2) return;
-	const dpr = Math.min(2, window.devicePixelRatio || 1);
-	const w = Math.floor(rect.width * dpr);
-	const h = Math.floor(rect.height * dpr);
-	if (canvas.width !== w || canvas.height !== h) {
-		canvas.width = w;
-		canvas.height = h;
-	}
-	const ctx = canvas.getContext("2d");
-	if (!ctx) return;
-	ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-	ctx.fillStyle = "#070808";
-	ctx.fillRect(0, 0, rect.width, rect.height);
-	const frame = session.scenario.frame;
-	const cam = camera(rect.width, rect.height, frame);
-	ctx.save();
-	ctx.translate(cam.ox, cam.oy);
-	ctx.scale(cam.scale, cam.scale);
-	drawBoard(ctx, session.scenario, session.world);
-	if (useBench.getState().ir) drawIr(ctx, session.scenario, session.world);
-	ctx.restore();
-	const g = ctx.createRadialGradient(rect.width / 2, rect.height / 2, Math.min(rect.width, rect.height) * .28, rect.width / 2, rect.height / 2, Math.max(rect.width, rect.height) * .62);
-	g.addColorStop(0, "rgba(0,0,0,0)");
-	g.addColorStop(1, "rgba(0,0,0,0.5)");
-	ctx.fillStyle = g;
-	ctx.fillRect(0, 0, rect.width, rect.height);
-}
 function Microscope() {
 	const ref = (0, import_react.useRef)(null);
+	const scopeRef = (0, import_react.useRef)(null);
+	const orbiting = (0, import_react.useRef)(false);
+	const lastPointer = (0, import_react.useRef)({
+		x: 0,
+		y: 0
+	});
 	(0, import_react.useEffect)(() => {
 		const canvas = ref.current;
 		if (!canvas) return;
+		const scope = createScope(canvas);
+		scopeRef.current = scope;
 		let raf = 0;
 		let last = performance.now();
 		let acc = 0;
@@ -1930,7 +2070,18 @@ function Microscope() {
 					acc -= STEP;
 				}
 			}
-			paint(canvas);
+			const inspecting = state.phase !== "run";
+			scope.render({
+				scenario: session.scenario,
+				world: session.world,
+				x: hands.x,
+				y: hands.y,
+				angle: state.angle,
+				pressure: hands.pressureOverride ?? state.pressure,
+				contacting: hands.contacting && !inspecting,
+				ir: state.ir,
+				inspecting
+			});
 			const feel = state.phase === "run" ? stepHaptics(hapticMem, session.world, session.scenario, hands.x, hands.y, hands.contacting, hands.pressureOverride ?? state.pressure, dt) : stepHaptics(hapticMem, session.world, session.scenario, hands.x, hands.y, false, 0, dt);
 			session.feel = feel;
 			if (state.hapticsOn) {
@@ -1955,41 +2106,78 @@ function Microscope() {
 			raf = requestAnimationFrame(frame);
 		};
 		raf = requestAnimationFrame(frame);
-		return () => cancelAnimationFrame(raf);
+		const onWheel = (event) => {
+			if (useBench.getState().phase === "run") return;
+			event.preventDefault();
+			scope.zoomBy(event.deltaY);
+		};
+		canvas.addEventListener("wheel", onWheel, { passive: false });
+		return () => {
+			cancelAnimationFrame(raf);
+			canvas.removeEventListener("wheel", onWheel);
+			scope.dispose();
+			scopeRef.current = null;
+		};
 	}, []);
-	const toBoard = (event) => {
+	const aim = (event) => {
 		const canvas = ref.current;
-		if (!canvas) return;
+		const scope = scopeRef.current;
+		if (!canvas || !scope) return false;
 		const rect = canvas.getBoundingClientRect();
-		const cam = camera(rect.width, rect.height, session.scenario.frame);
-		const x = (event.clientX - rect.left - cam.ox) / cam.scale;
-		const y = (event.clientY - rect.top - cam.oy) / cam.scale;
-		const f = session.scenario.frame;
-		if (!(x >= f.x && y >= f.y && x <= f.x + f.w && y <= f.y + f.h)) {
+		const hit = scope.pickClient(event.clientX, event.clientY, rect);
+		if (!hit) {
 			hands.contacting = false;
-			return;
+			hands.inside = false;
+			return false;
 		}
-		hands.x = x;
-		hands.y = y;
+		const f = session.scenario.frame;
+		if (!(hit.x >= f.x && hit.y >= f.y && hit.x <= f.x + f.w && hit.y <= f.y + f.h)) {
+			hands.contacting = false;
+			hands.inside = false;
+			return false;
+		}
+		hands.x = hit.x;
+		hands.y = hit.y;
 		hands.inside = true;
+		return true;
 	};
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("canvas", {
 		ref,
 		className: "h-full w-full touch-none",
-		"aria-label": "Microscope view of the board. Drag the iron. Hold to apply heat.",
+		"aria-label": "Microscope view of the board. Drag the iron. Hold to apply heat. After inspect, drag to orbit.",
 		onPointerDown: (event) => {
 			event.currentTarget.setPointerCapture(event.pointerId);
-			toBoard(event);
-			if (useBench.getState().phase === "run") hands.contacting = true;
+			lastPointer.current = {
+				x: event.clientX,
+				y: event.clientY
+			};
+			if (useBench.getState().phase !== "run") {
+				orbiting.current = true;
+				return;
+			}
+			orbiting.current = false;
+			if (aim(event)) hands.contacting = true;
 		},
 		onPointerMove: (event) => {
-			toBoard(event);
+			if (orbiting.current && useBench.getState().phase !== "run") {
+				const dx = event.clientX - lastPointer.current.x;
+				const dy = event.clientY - lastPointer.current.y;
+				lastPointer.current = {
+					x: event.clientX,
+					y: event.clientY
+				};
+				scopeRef.current?.orbit(dx, dy);
+				return;
+			}
+			aim(event);
 			if (event.buttons === 0) hands.contacting = false;
 		},
 		onPointerUp: () => {
+			orbiting.current = false;
 			hands.contacting = false;
 		},
 		onPointerCancel: () => {
+			orbiting.current = false;
 			hands.contacting = false;
 		}
 	});
@@ -2194,7 +2382,11 @@ function Bench() {
 										snap.time.toFixed(1),
 										"s"
 									]
-								})
+								}),
+								phase !== "run" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+									className: "pointer-events-none absolute bottom-3 left-3 max-w-[16rem] font-mono text-xs text-muted",
+									children: "Drag to turn the joint. Scroll to magnify."
+								}) : null
 							]
 						}),
 						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {

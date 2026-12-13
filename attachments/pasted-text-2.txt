@@ -1,0 +1,61 @@
+Worked for 15s
+
+Now I can see what you're building. SolderSim is a microscope-scale soldering trainer, which is a much more interesting 3D problem than a conventional model viewer.
+
+The screenshot also changes my recommendation: I wouldn't turn this into a generic 3D inspection application. I'd preserve the soldering simulation and give it a spatially realistic visual and interaction layer.
+
+### What I can identify in your current build
+
+The simulation is already conceptually structured.
+
+You have four exercises: an 0805 pull-up, a 0.4 mm row, a BGA corner ball, and four sense wires. Those represent different soldering challenges rather than arbitrary visual targets.
+
+Your interface also exposes a thermal RC model, iron temperature, face angle, pressure, plane preheat, flux, solder feed, joint inspection, IR visualization, and a haptic bus.
+
+That's a substantial foundation for a training application. However, the screenshot alone doesn't establish which calculations and interactions are operational.
+
+### Where 3D would make the biggest difference
+
+The main visual limitation is the microscope viewport. The PCB occupies a relatively small horizontal strip, with large black areas above and below it. The scene doesn't yet communicate much surface depth, solder volume, or physical contact.
+
+I'd make the following upgrades, in order:
+
+| Priority | Upgrade                           | Result                                          |
+| -------- | --------------------------------- | ----------------------------------------------- |
+| 1        | Microscope camera and framing     | A properly scaled, focused workspace            |
+| 2        | 3D PCB, pads, components and iron | Genuine depth, lighting and tool geometry       |
+| 3        | Dynamic solder geometry           | Fillets visibly form, bridge, or fail to wet    |
+| 4        | Thermal-state visualization       | Heat, flux and wetting tied to simulation state |
+| 5        | 3D joint inspection               | Rotate and magnify completed joints             |
+
+### The architecture I'd favor
+
+Existing SolderSim simulation
+
+Temperature · Contact · Flux · Solder · Joint assessment
+
+Three.js 3D scene
+
+PCB geometry · Iron positioning · Solder mesh · Lighting
+
+Microscope viewport + inspection controls
+
+Live interaction · Thermal overlay · Magnification · Joint review
+
+The critical engineering decision is to keep simulation state separate from rendering. The physics determines whether solder melts or wets a pad; the 3D renderer depicts that result. We shouldn't have visual effects independently deciding whether a joint succeeds.
+
+For the initial version, I'd favor a fixed microscope view with accurate 3D geometry and a separate movable inspection camera. That avoids introducing camera complexity into exercises where tip placement is the actual skill.
+
+### One distinction that matters
+
+There are two very different levels of realism:
+
+Visual realism: realistic solder, metals, shadows, reflections, molten surfaces and microscope optics.
+
+Physical realism: contact geometry, heat transfer, surface wetting, solidification, thermal damage and measurable joint quality.
+
+Your existing interface suggests you're already pursuing the second one, which is why I wouldn't sacrifice that foundation just to make the scene prettier.
+
+My question: Is your target a genuinely physics-based soldering training simulator, where the user can develop transferable soldering technique, or primarily a visually realistic interactive experience?
+
+That decision determines how deeply we should model the solder, tip contact, and thermal behavior before implementing the 3D layer.

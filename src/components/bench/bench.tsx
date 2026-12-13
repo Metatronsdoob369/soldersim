@@ -181,6 +181,11 @@ export function Bench() {
             <div className="pointer-events-none absolute bottom-3 right-3 font-mono text-xs tabular-nums text-muted">
               t {snap.time.toFixed(1)}s
             </div>
+            {phase !== "run" ? (
+              <p className="pointer-events-none absolute bottom-3 left-3 max-w-[16rem] font-mono text-xs text-muted">
+                Drag to turn the joint. Scroll to magnify.
+              </p>
+            ) : null}
           </div>
           <p
             className={`coach-swap rounded-lg border border-line bg-elevated px-3 py-2 text-sm ${
