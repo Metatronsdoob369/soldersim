@@ -1,0 +1,38 @@
+{
+  "url": "http://127.0.0.1:8081/",
+  "viewports": {
+    "desktop": {
+      "width": 1280,
+      "height": 800,
+      "status": 200,
+      "title": "Padline",
+      "hasCanvas": true,
+      "bodyTextLen": 918,
+      "bodyTextHash": "db57f39a34cbe4f65d05c9f83eeb52eab1a036c749036c34280567fa8972fff8",
+      "bodyTextPrefix": "Padline Microscope rework trainer 0805 pull-up No attempts yet 0",
+      "horizontalOverflow": false,
+      "consoleErrors": [],
+      "pageErrors": [],
+      "screenshot": "/workspace/screenshots/app-builder-built.png"
+    },
+    "mobile": {
+      "width": 390,
+      "height": 844,
+      "status": 200,
+      "title": "Padline",
+      "hasCanvas": true,
+      "bodyTextLen": 825,
+      "bodyTextHash": "4cf92ff1bd213f894734346da34f4436573cc7ee78c24a70e8db86aa9a4bc8d7",
+      "bodyTextPrefix": "Padline Microscope rework trainer 0805 pull-up No attempts yet 0",
+      "horizontalOverflow": false,
+      "consoleErrors": [],
+      "pageErrors": [],
+      "screenshot": "/workspace/screenshots/app-builder-built-mobile.png"
+    }
+  },
+  "brandWarnings": [],
+  "authWarnings": [],
+  "verdictFile": "/workspace/screenshots/app-builder-built.json",
+  "divergesFromBaseline": false,
+  "baselineReasons": []
+}
